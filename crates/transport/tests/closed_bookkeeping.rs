@@ -85,6 +85,49 @@ fn tcp_closed_bookkeeping_is_bounded() {
 }
 
 #[test]
+fn tcp_closed_bookkeeping_evicts_exactly_at_the_boundary() {
+    const MAX_CLOSED: usize = 4096;
+    let churner = TcpTransport::new(endpoint("peer-tcp-boundary", 19281)).unwrap();
+    for i in 0..=MAX_CLOSED {
+        churner
+            .close(&channel_with_id(&format!("boundary-{i}")))
+            .unwrap();
+    }
+
+    assert!(
+        !churner
+            .metrics(&channel_with_id("boundary-0"))
+            .unwrap()
+            .degraded,
+        "the oldest id must be evicted as soon as the bound is exceeded"
+    );
+    assert!(
+        churner
+            .metrics(&channel_with_id("boundary-1"))
+            .unwrap()
+            .degraded,
+        "the next-oldest id must survive that single eviction"
+    );
+}
+
+#[test]
+fn tcp_closed_bookkeeping_deduplicates_repeated_close_ids() {
+    let churner = TcpTransport::new(endpoint("peer-tcp-dedup", 19271)).unwrap();
+    let older = channel_with_id("older-close");
+    let repeated = channel_with_id("repeated-close");
+
+    churner.close(&older).unwrap();
+    for _ in 0..=4096 {
+        churner.close(&repeated).unwrap();
+    }
+
+    assert!(
+        churner.metrics(&older).unwrap().degraded,
+        "repeated closes of one channel must never evict an unrelated channel id"
+    );
+}
+
+#[test]
 fn tls_closed_bookkeeping_is_bounded() {
     let id_a = "00000000-0000-0000-0000-0000000000a1";
     let id_b = "00000000-0000-0000-0000-0000000000a2";

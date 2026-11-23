@@ -13,12 +13,17 @@ fn lifecycle_supports_backend_independent_surface_commands() {
     lifecycle
         .apply(SurfaceCommand::Show)
         .expect("surface should show");
+    assert_eq!(lifecycle.state(), SurfaceState::Visible);
+
     lifecycle
         .apply(SurfaceCommand::Resize(Bounds::new(10, 20, 640, 480)))
         .expect("surface should resize");
+    assert_eq!(lifecycle.descriptor().bounds, Bounds::new(10, 20, 640, 480));
+
     lifecycle
         .apply(SurfaceCommand::Hide)
         .expect("surface should hide");
+    assert_eq!(lifecycle.state(), SurfaceState::Hidden);
     lifecycle
         .apply(SurfaceCommand::Destroy)
         .expect("surface should destroy");

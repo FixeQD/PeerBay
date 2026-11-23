@@ -1257,3 +1257,51 @@ fn policy_commands_reuse_feature_policy_contract() {
         Some(CommandError::DuplicateEntry { field: "changes" })
     );
 }
+
+#[test]
+fn pair_command_rejects_a_malformed_transport_hint() {
+    let hostile = PairCommand::Start {
+        device_id: LOCAL_DEVICE_ID.to_owned(),
+        transport_hint: Some(" tcp".to_owned()),
+    };
+
+    assert!(
+        hostile.validate().is_err(),
+        "transport hints must be validated like every other command token"
+    );
+}
+
+#[test]
+fn snapshot_emit_time_boundary_is_exclusive() {
+    const MIN_EMIT_MS: u64 = 1_577_836_800_000;
+    let identity = local_identity();
+    let capabilities = local_capabilities();
+
+    let mut at_boundary = snapshot_inputs(&identity, &capabilities, &[], &[], &[]);
+    at_boundary.now_ms = MIN_EMIT_MS;
+    assert!(
+        AppViewModel::build(at_boundary).is_ok(),
+        "the exact minimum emit time must be accepted"
+    );
+
+    let mut below_boundary = snapshot_inputs(&identity, &capabilities, &[], &[], &[]);
+    below_boundary.now_ms = MIN_EMIT_MS - 1;
+    assert!(matches!(
+        viewmodel_error(AppViewModel::build(below_boundary)),
+        ViewModelError::EmittedAtTooOld { .. }
+    ));
+}
+
+#[test]
+fn ready_flag_tracks_the_actual_lifecycle_state() {
+    let identity = local_identity();
+    let capabilities = local_capabilities();
+    let mut inputs = snapshot_inputs(&identity, &capabilities, &[], &[], &[]);
+    inputs.lifecycle = LifecycleState::StartingDiscovery;
+
+    let snapshot = AppViewModel::build(inputs).expect("snapshot should build");
+    assert!(
+        !snapshot.app.ready,
+        "a non-ready lifecycle must not be reported as ready"
+    );
+}

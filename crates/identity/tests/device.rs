@@ -83,6 +83,17 @@ fn identity_rejects_non_canonical_device_ids() {
 }
 
 #[test]
+fn blank_device_ids_use_the_specific_empty_identifier_error() {
+    for value in ["", "   ", "\t\n"] {
+        assert_eq!(
+            identity_error(DeviceIdentity::new(value, "Test Phone").map(|_| ())),
+            DeviceIdentityError::InvalidDeviceId,
+            "blank device id {value:?} must report the empty-identifier error"
+        );
+    }
+}
+
+#[test]
 fn identity_rejects_the_nil_uuid_to_prevent_colliding_default_identity() {
     assert_eq!(
         identity_error(

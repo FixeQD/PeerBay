@@ -433,6 +433,26 @@ fn privilege_state_rejects_proof_that_does_not_match_reported_provider() {
 }
 
 #[test]
+fn backend_snapshot_rejects_proof_that_does_not_match_reported_provider() {
+    let error = privilege_error(
+        PrivilegeBackendSnapshot::new(
+            PrivilegeProvider::Root,
+            PrivilegeState::Ready,
+            Some(PrivilegeAuthority::RootShell),
+            Vec::new(),
+            Vec::new(),
+            false,
+            None,
+            Some(proof()),
+            200,
+            Some(300),
+        )
+        .map(|_| ()),
+    );
+    assert_eq!(error, PrivilegeError::ProofProviderMismatch);
+}
+
+#[test]
 fn privilege_capabilities_match_the_documented_android_wire_shape() {
     let capabilities =
         PrivilegeCapabilities::new(vec![backend()]).expect("capability snapshot should be valid");

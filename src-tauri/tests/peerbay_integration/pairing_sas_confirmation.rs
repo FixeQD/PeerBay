@@ -53,7 +53,23 @@ fn sas_code_is_exactly_six_ascii_digits() {
     let sas = initiator.sas_code().unwrap();
     assert_eq!(sas.code.len(), SAS_CODE_LENGTH);
     assert!(sas.code.bytes().all(|byte| byte.is_ascii_digit()));
-    assert!(sas.code.starts_with('0') || sas.code.parse::<u32>().unwrap() > 0);
+}
+
+#[test]
+fn sas_code_uses_the_full_six_digit_space() {
+    let mut saw_leading_non_zero = false;
+    for _ in 0..24 {
+        let (mut initiator, _responder) = revealed_pair();
+        let code = initiator.sas_code().unwrap().code;
+        if !code.starts_with('0') {
+            saw_leading_non_zero = true;
+            break;
+        }
+    }
+    assert!(
+        saw_leading_non_zero,
+        "SAS codes must span the full 000000..999999 range, not a reduced subset"
+    );
 }
 
 #[test]
@@ -101,6 +117,18 @@ fn confirmation_rejects_on_sas_code_mismatch() {
     let result = responder.verify_pairing_confirm(&wrong);
     assert!(matches!(result, Err(PairingExchangeError::SasCodeMismatch)));
     assert_eq!(responder.state(), PairingExchangeState::Rejected);
+}
+
+#[test]
+fn confirmation_rejects_wrong_sas_code_length() {
+    assert!(
+        PairingConfirm::accepted("pair-sas-1", "12345").is_err(),
+        "five-digit SAS codes must be rejected"
+    );
+    assert!(
+        PairingConfirm::accepted("pair-sas-1", "1234567").is_err(),
+        "seven-digit SAS codes must be rejected"
+    );
 }
 
 #[test]

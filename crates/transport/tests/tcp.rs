@@ -46,6 +46,39 @@ fn tcp_receive_rejects_oversized_frame_length_from_raw_socket() {
 }
 
 #[test]
+fn tcp_rejects_a_non_loopback_bind_address() {
+    let peer = PeerEndpoint::new(
+        "peer-tcp-nonloopback",
+        "0.0.0.0:19444",
+        TransportKind::Loopback,
+    )
+    .unwrap();
+
+    assert!(
+        TcpTransport::new(peer).is_err(),
+        "loopback transports must never bind to a wildcard address"
+    );
+}
+
+#[test]
+fn tcp_accepts_a_frame_exactly_at_the_message_size_limit() {
+    use std::io::Write;
+
+    const MAX: usize = 64 * 1024;
+    let transport = TcpTransport::new(endpoint("peer-tcp-boundary-len", 19291)).unwrap();
+    let mut peer = std::net::TcpStream::connect("127.0.0.1:19291").unwrap();
+    peer.write_all(&(MAX as u32).to_be_bytes()).unwrap();
+    peer.write_all(&vec![0_u8; MAX]).unwrap();
+    peer.flush().unwrap();
+
+    let channel = wait_for_accept(&transport);
+    let received = transport
+        .receive(&channel)
+        .expect("a frame exactly at the configured limit must be accepted");
+    assert_eq!(received.unwrap().len(), MAX);
+}
+
+#[test]
 fn tcp_opaque_payload_roundtrips_and_preserves_bytes() {
     let (sender, receiver) =
         TcpTransport::pair(endpoint("peer-tcp-a", 19111), endpoint("peer-tcp-b", 19112)).unwrap();
@@ -81,7 +114,7 @@ fn tcp_identity_fields_reject_shell_metacharacters() {
 }
 
 #[test]
-fn tcp_close_is_idempotent_and_clears_pending_data() {
+fn tcp_close_is_idempotent_and_delivers_only_pre_close_data() {
     let (sender, receiver) =
         TcpTransport::pair(endpoint("peer-tcp-a", 19141), endpoint("peer-tcp-b", 19142)).unwrap();
     let channel = sender
@@ -95,7 +128,11 @@ fn tcp_close_is_idempotent_and_clears_pending_data() {
     assert!(sender.send(&channel, b"after".to_vec()).is_err());
     thread::sleep(Duration::from_millis(20));
     let received = receiver.receive(&remote).unwrap();
-    assert!(received.is_none() || received.unwrap().is_empty() || true);
+    assert_eq!(
+        received.map(|bytes| bytes.to_vec()),
+        Some(b"secret".to_vec()),
+        "data sent before close must arrive; nothing sent after close should be delivered"
+    );
 }
 
 #[test]

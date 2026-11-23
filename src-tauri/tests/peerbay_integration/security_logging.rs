@@ -84,6 +84,12 @@ fn redaction_scan_covers_short_and_long_secret_fields() {
         assert_does_not_contain_sensitive_value(label, &rendered, secret);
     }
 
+    assert_eq!(
+        RedactionPolicy::redact_string("0123456789abcdef", Some("secret")),
+        "0123***",
+        "secret-like values must keep at most a four-character prefix"
+    );
+
     let short_input = "x";
     let rendered = RedactionPolicy::redact_input_payload(short_input);
     assert_does_not_contain_sensitive_value("short input payload", &rendered, short_input);

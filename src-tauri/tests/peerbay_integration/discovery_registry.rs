@@ -54,6 +54,23 @@ fn registry_prunes_stale_addresses_but_keeps_peer() {
 }
 
 #[test]
+fn registry_prunes_a_peer_whose_addresses_all_expired() {
+    let mut registry = DiscoveryRegistry::new(Duration::from_secs(60), Duration::from_millis(10));
+    let now = Instant::now();
+    registry
+        .observe("peer-a", "linux", sa("127.0.0.1:9000"), 7000, now)
+        .unwrap();
+
+    let expired = registry.prune(now + Duration::from_millis(12));
+    assert_eq!(
+        expired,
+        vec!["peer-a".to_owned()],
+        "a peer with no live addresses must be dropped even if its lease is fresh"
+    );
+    assert!(registry.is_empty());
+}
+
+#[test]
 fn registry_prunes_expired_peers() {
     let mut registry = DiscoveryRegistry::new(Duration::from_millis(10), Duration::from_secs(30));
     let now = Instant::now();

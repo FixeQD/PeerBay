@@ -54,6 +54,39 @@ fn error_codes_and_scopes_cover_the_wire_contract() {
         ProtocolErrorScope::Application,
     ];
 
-    assert_eq!(codes.len(), 10);
-    assert_eq!(scopes.len(), 4);
+    for (code, wire_name) in codes.iter().zip([
+        "invalid_envelope",
+        "unsupported_version",
+        "unknown_message_type",
+        "invalid_payload",
+        "limit_exceeded",
+        "sequence_violation",
+        "unauthorized",
+        "timeout",
+        "peer_unavailable",
+        "internal",
+    ]) {
+        let value = serde_json::to_value(ProtocolError::new(
+            *code,
+            false,
+            ProtocolErrorScope::Message,
+            "corr",
+        ))
+        .expect("code should serialize");
+        assert_eq!(value["code"], wire_name);
+    }
+
+    for (scope, wire_name) in scopes
+        .iter()
+        .zip(["message", "channel", "session", "application"])
+    {
+        let value = serde_json::to_value(ProtocolError::new(
+            ProtocolErrorCode::InvalidPayload,
+            false,
+            *scope,
+            "corr",
+        ))
+        .expect("scope should serialize");
+        assert_eq!(value["scope"], wire_name);
+    }
 }

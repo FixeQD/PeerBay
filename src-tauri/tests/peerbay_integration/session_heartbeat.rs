@@ -38,6 +38,24 @@ fn heartbeat_records_rtt_from_matching_pong() {
 }
 
 #[test]
+fn heartbeat_ignores_a_pong_with_the_wrong_sequence_number() {
+    let start = Instant::now();
+    let mut heartbeat = Heartbeat::new(HeartbeatConfig::default(), start);
+
+    heartbeat.record_ping_sent("ping-1", 7, start);
+    let pong = PongBody::new("ping-1", Some(8)).expect("pong body");
+
+    assert!(
+        heartbeat
+            .record_pong(&pong, start + Duration::from_millis(42))
+            .is_none(),
+        "a pong from an older ping must not be credited as a fresh RTT"
+    );
+    assert_eq!(heartbeat.latest_rtt(), None);
+    assert_eq!(heartbeat.latest_rtt_ms(), None);
+}
+
+#[test]
 fn heartbeat_ignores_unknown_pongs() {
     let start = Instant::now();
     let mut heartbeat = Heartbeat::new(HeartbeatConfig::default(), start);

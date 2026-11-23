@@ -8,6 +8,77 @@ fn common_versions() -> Vec<u16> {
 }
 
 #[test]
+fn short_fingerprint_is_rejected_when_joining_a_pairing() {
+    let mut initiator = PairingExchange::as_initiator(
+        "pair-short-fp".to_owned(),
+        "device-a".to_owned(),
+        "a".repeat(64),
+        common_versions(),
+        Duration::from_secs(60),
+    )
+    .unwrap();
+    let start = initiator.start_message().unwrap();
+
+    let result = PairingExchange::from_pairing_start(
+        &start,
+        "device-b".to_owned(),
+        "abcd".to_owned(),
+        common_versions(),
+        Duration::from_secs(60),
+    );
+    assert!(
+        matches!(
+            result,
+            Err(PairingExchangeError::InvalidCertificateFingerprint)
+        ),
+        "fingerprints shorter than the 64-hex contract must be rejected"
+    );
+}
+
+#[test]
+fn overlong_fingerprint_is_rejected_when_joining_a_pairing() {
+    let mut initiator = PairingExchange::as_initiator(
+        "pair-long-fp".to_owned(),
+        "device-a".to_owned(),
+        "a".repeat(64),
+        common_versions(),
+        Duration::from_secs(60),
+    )
+    .unwrap();
+    let start = initiator.start_message().unwrap();
+
+    let result = PairingExchange::from_pairing_start(
+        &start,
+        "device-b".to_owned(),
+        "a".repeat(65),
+        common_versions(),
+        Duration::from_secs(60),
+    );
+    assert!(
+        matches!(
+            result,
+            Err(PairingExchangeError::InvalidCertificateFingerprint)
+        ),
+        "fingerprints longer than 64 hex characters must be rejected"
+    );
+}
+
+#[test]
+fn overlong_pairing_id_is_rejected_before_exchange_starts() {
+    let result = PairingExchange::as_initiator(
+        "p".repeat(129),
+        "device-a".to_owned(),
+        "a".repeat(64),
+        common_versions(),
+        Duration::from_secs(60),
+    );
+    assert!(
+        matches!(result, Err(PairingExchangeError::InvalidPairingId)),
+        "pairing ids longer than the documented bound must be rejected"
+    );
+}
+
+#[test]
 fn initiator_and_responder_complete_nonce_exchange() {
     let mut initiator = PairingExchange::as_initiator(
         "pair-1".to_owned(),

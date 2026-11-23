@@ -56,6 +56,18 @@ fn envelope(message_type: MessageType, seq: u64) -> MessageEnvelope<Value> {
     )
 }
 
+#[test]
+fn router_validates_envelope_fields_before_dispatch() {
+    let mut invalid = envelope(MessageType::Control(ControlMessageType::Ping), 1);
+    invalid.id = " msg-1 ".to_owned();
+
+    let router = SessionRouter::new();
+    assert!(
+        router.route(&invalid).is_err(),
+        "padded identifiers must be rejected before any handler runs"
+    );
+}
+
 fn router_with_all_domains() -> (SessionRouter, Vec<(AppChannel, Arc<RecordingHandler>)>) {
     let mut router = SessionRouter::new();
     let mut handlers = Vec::new();

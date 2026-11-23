@@ -43,6 +43,66 @@ fn limits_accept_the_boundary_and_reject_the_next_byte_or_item() {
 }
 
 #[test]
+fn envelope_validation_checks_the_session_id_field() {
+    let limits = ProtocolLimits::default();
+    let envelope = MessageEnvelope::new(
+        "msg-1",
+        MessageType::Control(ControlMessageType::Ping),
+        "   ",
+        1,
+        2,
+        (),
+    );
+
+    let error = envelope
+        .validate_limits(limits)
+        .expect_err("blank session id must be rejected")
+        .downcast_inner::<ProtocolLimitError>()
+        .expect("limit error should be preserved");
+    assert_eq!(
+        error,
+        ProtocolLimitError::InvalidIdentifier { field: "sid" }
+    );
+}
+
+#[test]
+fn envelope_validation_rejects_padded_but_nonblank_identifiers() {
+    let limits = ProtocolLimits::default();
+
+    for (field, envelope) in [
+        (
+            "id",
+            MessageEnvelope::new(
+                " msg-1 ",
+                MessageType::Control(ControlMessageType::Ping),
+                "sid",
+                1,
+                2,
+                (),
+            ),
+        ),
+        (
+            "sid",
+            MessageEnvelope::new(
+                "msg-1",
+                MessageType::Control(ControlMessageType::Ping),
+                " sid ",
+                1,
+                2,
+                (),
+            ),
+        ),
+    ] {
+        let error = envelope
+            .validate_limits(limits)
+            .expect_err("padded identifiers must be rejected")
+            .downcast_inner::<ProtocolLimitError>()
+            .expect("limit error should be preserved");
+        assert_eq!(error, ProtocolLimitError::InvalidIdentifier { field });
+    }
+}
+
+#[test]
 fn envelope_limit_validation_covers_wire_string_fields() {
     let limits = ProtocolLimits::new(64, 64, 4, 2, 32);
     let envelope = MessageEnvelope::new(

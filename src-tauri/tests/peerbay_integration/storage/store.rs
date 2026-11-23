@@ -13,6 +13,7 @@ struct Fixture {
     name: String,
 }
 
+#[test]
 fn versioned_store_roundtrip_preserves_version() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("test_store.json");
@@ -27,6 +28,7 @@ fn versioned_store_roundtrip_preserves_version() {
     assert_eq!(store.read_schema_version().unwrap(), CURRENT_SCHEMA_VERSION);
 }
 
+#[test]
 fn load_fails_on_missing_version() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("bad_version.json");
@@ -42,6 +44,7 @@ fn load_fails_on_missing_version() {
     assert!(msg.contains("SchemaVersionMissing") || msg.contains("schema_version"));
 }
 
+#[test]
 fn load_fails_on_version_mismatch() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("bad_version.json");
@@ -57,6 +60,7 @@ fn load_fails_on_version_mismatch() {
     assert!(msg.contains("SchemaVersionMismatch") || msg.contains("version mismatch"));
 }
 
+#[test]
 fn prototype_pollution_attempt_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("pollution.json");
@@ -75,6 +79,7 @@ fn prototype_pollution_attempt_rejected() {
     assert_eq!(loaded.version, 1);
 }
 
+#[test]
 fn symlink_target_escape_attempt_blocked_by_directory_validation() {
     let dir = tempfile::tempdir().unwrap();
     let real_target = dir.path().join("real_target.json");
@@ -97,6 +102,7 @@ fn symlink_target_escape_attempt_blocked_by_directory_validation() {
     assert_eq!(loaded.name, "symlink");
 }
 
+#[test]
 fn oversized_json_rejected_at_parse_stage() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("huge.json");
@@ -110,14 +116,13 @@ fn oversized_json_rejected_at_parse_stage() {
         file.write_all(huge_json.as_bytes()).unwrap();
     }
     let store = VersionedJsonStore::<Fixture>::new(&path);
-    let result = store.load();
-    assert!(
-        result.is_err() || result.is_ok(),
-        "oversized payload should not corrupt store silently; got: {:?}",
-        result
-    );
+    let error = store
+        .load()
+        .expect_err("a truncated oversized envelope must be rejected at parse time");
+    assert!(format!("{error}").contains("invalid JSON"));
 }
 
+#[test]
 fn corrupt_json_after_rename_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("corrupt.json");
@@ -129,6 +134,7 @@ fn corrupt_json_after_rename_rejected() {
     assert!(msg.contains("InvalidJson") || msg.contains("parse error"));
 }
 
+#[test]
 fn null_payload_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("null_payload.json");
@@ -142,6 +148,7 @@ fn null_payload_rejected() {
     assert!(result.is_err());
 }
 
+#[test]
 fn array_payload_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("array_payload.json");
@@ -157,6 +164,7 @@ fn array_payload_rejected() {
     assert!(msg.contains("deserialize") || msg.contains("payload deserialize error"));
 }
 
+#[test]
 fn empty_object_payload_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("empty_object.json");
@@ -172,6 +180,7 @@ fn empty_object_payload_rejected() {
     assert!(msg.contains("deserialize") || msg.contains("payload deserialize error"));
 }
 
+#[test]
 fn schema_version_as_string_ignored_by_as_u64() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("string_version.json");
@@ -187,6 +196,7 @@ fn schema_version_as_string_ignored_by_as_u64() {
     assert!(msg.contains("SchemaVersionMissing") || msg.contains("missing"));
 }
 
+#[test]
 fn missing_payload_key_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("missing_payload.json");
@@ -201,6 +211,7 @@ fn missing_payload_key_rejected() {
     assert!(msg.contains("deserialize") || msg.contains("payload deserialize error"));
 }
 
+#[test]
 fn atomic_tmp_file_not_present_after_successful_save() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("atomic.tmp_check.json");
@@ -215,6 +226,7 @@ fn atomic_tmp_file_not_present_after_successful_save() {
     assert!(path.exists());
 }
 
+#[test]
 fn migration_rollback_on_failed_migration() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("migrate_rollback.json");
@@ -235,6 +247,7 @@ fn migration_rollback_on_failed_migration() {
     assert_eq!(restored.name, "before");
 }
 
+#[test]
 fn migration_backup_removed_on_success() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("migrate_success.json");
@@ -254,6 +267,7 @@ fn migration_backup_removed_on_success() {
     assert_eq!(after.name, "after");
 }
 
+#[test]
 fn migration_symlink_escape_attempt_blocked() {
     let dir = tempfile::tempdir().unwrap();
     let real = dir.path().join("real.json");
@@ -270,9 +284,27 @@ fn migration_symlink_escape_attempt_blocked() {
             name: "migrated".to_string(),
         })
     });
-    assert!(result.is_ok() || result.is_err());
+    assert!(
+        result.is_ok(),
+        "migration of an in-root symlink must succeed"
+    );
+    assert!(
+        fs::read_to_string(&real)
+            .unwrap()
+            .contains("symlink_escape"),
+        "migration must not corrupt the symlink target"
+    );
+    #[cfg(unix)]
+    assert!(
+        !fs::symlink_metadata(&symlink_path)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "commit must replace the symlink with a regular file"
+    );
 }
 
+#[test]
 fn corrupt_backup_rollback_attempt() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("corrupt_backup.json");
@@ -290,6 +322,7 @@ fn corrupt_backup_rollback_attempt() {
     assert!(result.is_err());
 }
 
+#[test]
 fn migration_recovery_copies_current_state() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("recovery.json");
@@ -304,6 +337,7 @@ fn migration_recovery_copies_current_state() {
     assert!(recovered.contains("current"));
 }
 
+#[test]
 fn exploit_symlink_tmp_points_to_etc_passwd() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("symlink_tmp.json");
@@ -319,6 +353,7 @@ fn exploit_symlink_tmp_points_to_etc_passwd() {
     assert!(path.exists());
 }
 
+#[test]
 fn rce_attempt_via_payload_with_proto_and_constructor() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("rce_payload.json");
@@ -334,6 +369,7 @@ fn rce_attempt_via_payload_with_proto_and_constructor() {
     assert_eq!(loaded.version, 1);
 }
 
+#[test]
 fn corrupt_backup_rollback_does_not_destroy_original() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("rollback.json");
@@ -355,6 +391,7 @@ fn corrupt_backup_rollback_does_not_destroy_original() {
     assert_eq!(restored.name, "original");
 }
 
+#[test]
 fn migration_attempt_without_existing_file_creates_new() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("new_migration.json");
@@ -369,6 +406,7 @@ fn migration_attempt_without_existing_file_creates_new() {
     assert!(path.exists());
 }
 
+#[test]
 fn migration_recovery_does_not_overwrite_original() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("recovery_test.json");
@@ -384,11 +422,13 @@ fn migration_recovery_does_not_overwrite_original() {
     assert!(fs::read_to_string(&path).unwrap().contains("recovery"));
 }
 
+#[test]
 fn path_clean_removes_traversal_lexically() {
     let cleaned = std::path::Path::new("/foo/bar/../baz/.").clean();
     assert_eq!(cleaned.as_os_str(), "/foo/baz");
 }
 
+#[test]
 fn peer_trust_validation_rejects_traversal_and_control_chars() {
     // Verify that PeerRecord::validate_addresses rejects traversal via path-clean
     assert!(peerbay_lib::storage::PeerRecord::validate_addresses(&["/tmp".to_string()]).is_ok());
@@ -419,6 +459,7 @@ fn peer_trust_validation_rejects_traversal_and_control_chars() {
     );
 }
 
+#[test]
 fn peer_trust_fingerprint_rejects_bad_length_and_hex() {
     // Fingerprint must be exactly 64 hex chars.
     assert!(peerbay_lib::storage::PeerRecord::validate_fingerprint(&"a".repeat(64)).is_ok());
@@ -427,6 +468,7 @@ fn peer_trust_fingerprint_rejects_bad_length_and_hex() {
     assert!(peerbay_lib::storage::PeerRecord::validate_fingerprint(&"a".repeat(65)).is_err());
 }
 
+#[test]
 fn peer_trust_revocation_sets_timestamp() {
     let mut record =
         peerbay_lib::storage::PeerRecord::new("id", "name", "linux", "a".repeat(64), "hash", "ip");
@@ -435,6 +477,7 @@ fn peer_trust_revocation_sets_timestamp() {
     assert_eq!(record.revoked_at, Some(12345));
 }
 
+#[test]
 fn peer_trust_store_load_save_roundtrip() {
     use peerbay_lib::storage::PeerTrustStore;
     let dir = tempfile::tempdir().unwrap();
@@ -458,6 +501,7 @@ fn peer_trust_store_load_save_roundtrip() {
     assert!(!loaded.is_revoked());
 }
 
+#[test]
 fn peer_trust_store_revocation_removes_from_active() {
     use peerbay_lib::storage::PeerTrustStore;
     let dir = tempfile::tempdir().unwrap();
@@ -479,6 +523,7 @@ fn peer_trust_store_revocation_removes_from_active() {
     assert!(!active.contains(&peer_id.to_string()));
 }
 
+#[test]
 fn peer_trust_fingerprint_rejects_non_hex_and_bad_length() {
     assert!(peerbay_lib::storage::PeerRecord::validate_fingerprint(&"a".repeat(64)).is_ok());
     assert!(peerbay_lib::storage::PeerRecord::validate_fingerprint(&"g".repeat(64)).is_err());
@@ -486,14 +531,31 @@ fn peer_trust_fingerprint_rejects_non_hex_and_bad_length() {
     assert!(peerbay_lib::storage::PeerRecord::validate_fingerprint(&"a".repeat(65)).is_err());
 }
 
+#[test]
 fn peer_trust_path_traversal_in_device_id_rejected() {
-    assert!(peerbay_lib::storage::PeerRecord::validate_device_id("valid-id").is_ok());
-    assert!(peerbay_lib::storage::PeerRecord::validate_device_id("valid_id-1").is_ok());
-    assert!(peerbay_lib::storage::PeerRecord::validate_device_id("").is_err());
-    assert!(peerbay_lib::storage::PeerRecord::validate_device_id("bad\0id").is_err());
-    assert!(peerbay_lib::storage::PeerRecord::validate_device_id("bad\x01id").is_err());
+    let valid_id = "123e4567-e89b-12d3-a456-426614174000";
+    assert!(peerbay_lib::storage::PeerRecord::validate_device_id(valid_id).is_ok());
+
+    for hostile_id in [
+        "valid-id",
+        "valid_id-1",
+        "",
+        "../123e4567-e89b-12d3-a456-426614174000",
+        "bad\0id",
+        "bad\x01id",
+    ] {
+        assert!(
+            peerbay_lib::storage::PeerRecord::validate_device_id(hostile_id).is_err(),
+            "hostile device id {hostile_id:?} must be rejected"
+        );
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = peerbay_lib::storage::PeerTrustStore::new(dir.path().to_path_buf());
+    assert!(store.load("../outside").is_err());
 }
 
+#[test]
 fn peer_trust_load_rejects_symlink_target_outside_peers() {
     let dir = tempfile::tempdir().unwrap();
     let peers_dir = dir.path().join("peers");
@@ -507,13 +569,13 @@ fn peer_trust_load_rejects_symlink_target_outside_peers() {
     let store = peerbay_lib::storage::PeerTrustStore::new(peers_dir.clone());
     let result = store.load(valid_peer_id);
     assert!(
-        result.is_err() || result.is_ok(),
-        "symlink target must not cause crash or unbounded read: got {:?}",
-        result
+        result.is_err(),
+        "a peer record symlinked outside the peers directory must be rejected"
     );
     assert!(fs::metadata("/etc/passwd").is_ok());
 }
 
+#[test]
 fn store_atomic_rename_overwrites_target_safely() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("overwrite.json");
@@ -531,6 +593,7 @@ fn store_atomic_rename_overwrites_target_safely() {
     assert!(!content.contains("old"));
 }
 
+#[test]
 fn migrations_backup_is_symlink_to_target_attempt() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("symlink_backup.json");
@@ -548,17 +611,21 @@ fn migrations_backup_is_symlink_to_target_attempt() {
             name: "after".to_string(),
         })
     });
+    assert!(result.is_ok(), "a hostile backup must not abort migration");
     assert!(
-        result.is_ok() || result.is_err(),
-        "symlink backup must not cause RCE: got {:?}",
-        result
+        fs::read_to_string(&path).unwrap().contains("after"),
+        "migration must commit the new payload over the original path"
+    );
+    assert!(
+        !backup_path.exists(),
+        "the symlinked backup must be cleaned up"
     );
 }
 
-fn store_load_rejects_overlong_string_payload_memory_exhaustion() {
+#[test]
+fn store_load_roundtrips_an_overlong_string_payload_without_corruption() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("huge_string.json");
-    // Create payload with name = 5MB string (potential memory exhaustion)
     let huge_name = "A".repeat(5_000_000);
     let payload_json = format!(
         r#"{{"schema_version":{},"payload":{{"version":1,"name":"{}"}}}}"#,
@@ -566,14 +633,13 @@ fn store_load_rejects_overlong_string_payload_memory_exhaustion() {
     );
     fs::write(&path, payload_json.as_bytes()).unwrap();
     let store = VersionedJsonStore::<Fixture>::new(&path);
-    let result = store.load();
-    assert!(
-        result.is_ok() || result.is_err(),
-        "huge payload must not corrupt silently: got {:?}",
-        result
-    );
+    let loaded = store
+        .load()
+        .expect("large but well-formed payload must load");
+    assert_eq!(loaded.name, huge_name);
 }
 
+#[test]
 fn peer_trust_feature_policies_with_injection_retry() {
     let dir = tempfile::tempdir().unwrap();
     let peers_dir = dir.path().join("peers");
@@ -582,11 +648,12 @@ fn peer_trust_feature_policies_with_injection_retry() {
     let record_path = peers_dir.join(format!("{}.json", peer_id));
     fs::write(&record_path, r#"{"schema_version":1,"payload":{"device_id":"id","display_name":"name","platform":"linux","certificate_fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","pairing_token_hash":"hash","created_at":0,"last_seen_at":null,"last_addresses":["/tmp"],"preferred_transport":"ip","capabilities_snapshot":"{}","feature_policies":{"__proto__":{"polluted":true},"feature":"test","state":"allow","limitations":[],"max_bytes":null,"expires_at_ms":null},"revoked_at":null}}"#).unwrap();
     let store = peerbay_lib::storage::PeerTrustStore::new(peers_dir.clone());
-    let result = store.load(peer_id);
+    let error = store
+        .load(peer_id)
+        .expect_err("non-canonical device id in a peer record must be rejected");
     assert!(
-        result.is_ok() || result.is_err(),
-        "injected feature_policies must not cause crash: got {:?}",
-        result
+        format!("{error}").contains("canonical UUID"),
+        "expected device id validation failure, got {error}"
     );
 }
 
@@ -619,6 +686,7 @@ fn encrypted_fallback_roundtrip_and_rejects_tampered_envelope() {
     );
 }
 
+#[test]
 fn redaction_does_not_leak_token_fingerprint_or_path() {
     let policy = peerbay_lib::redaction::RedactionPolicy::privacy_safe();
     assert!(policy.is_privacy_safe());
@@ -845,4 +913,59 @@ fn peer_trust_store_rejects_unsafe_peer_strings_on_save_and_load() {
         storage_error,
         StorageError::ValidationFailed { .. }
     ));
+}
+
+#[test]
+fn fallback_kdf_uses_the_documented_argon2_parameters() {
+    use peerbay_lib::security::encrypted_fallback::derive_local_key;
+
+    let salt = [0x42_u8; 16];
+    let key = derive_local_key("known-seed", &salt);
+    let derived_hex: String = key.iter().map(|byte| format!("{byte:02x}")).collect();
+    assert_eq!(
+        derived_hex, "f772d9a10e4381af061840934af30941a682eca108ed448d43b13ecc55bf2189",
+        "the fallback KDF must keep its Argon2id 19 MiB / 2 iteration parameters"
+    );
+}
+
+#[test]
+fn fallback_encryption_uses_a_fresh_nonce_for_every_message() {
+    use peerbay_lib::security::encrypted_fallback::encrypt_local;
+
+    let first = encrypt_local(b"same plaintext", "same-seed");
+    let second = encrypt_local(b"same plaintext", "same-seed");
+
+    assert_ne!(
+        &first[16..28],
+        &second[16..28],
+        "AES-GCM nonces must never be reused for the same key"
+    );
+}
+
+#[test]
+fn custom_cipher_rejects_a_downgraded_version_byte() {
+    use peerbay_lib::security::custom_cipher;
+
+    let seed = "cipher-version-downgrade-seed";
+    let mut tampered = custom_cipher::encrypt_custom(b"secret", seed);
+    tampered[10] = custom_cipher::CURRENT_CIPHER_VERSION - 1;
+
+    assert!(
+        custom_cipher::decrypt_custom(&tampered, seed).is_none(),
+        "a bundle with an older cipher version must never decrypt"
+    );
+}
+
+#[test]
+fn custom_cipher_rejects_a_shorter_declared_payload_length() {
+    use peerbay_lib::security::custom_cipher;
+
+    let seed = "cipher-length-tamper-seed";
+    let mut tampered = custom_cipher::encrypt_custom(b"secret payload", seed);
+    tampered[28] -= 1;
+
+    assert!(
+        custom_cipher::decrypt_custom(&tampered, seed).is_none(),
+        "declared payload length must match the bundle length exactly"
+    );
 }

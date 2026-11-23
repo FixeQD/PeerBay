@@ -195,6 +195,47 @@ fn abandon_in_awaiting_accept_closes_new_channel() {
 }
 
 #[test]
+fn responder_rejects_a_resume_request_at_the_exact_expiry_boundary() {
+    let key = session_key("ab");
+    let (a, b) = in_memory_pair();
+    let peer = endpoint("00000000-0000-0000-0000-000000000002");
+    let old_a = a.open(&peer, ChannelKind::Control).unwrap();
+    let old_b = b.accept().unwrap().unwrap();
+
+    let mut initiator = TransportMigrationInitiator::try_new(
+        initiator_config(),
+        SESSION_ID,
+        SessionChannel::Control,
+        SessionState::Connected,
+    )
+    .unwrap();
+    let mut responder = TransportMigrationResponder::try_new(
+        responder_config(),
+        SESSION_ID,
+        SessionChannel::Control,
+        ResumeKeyStore::inherit(SESSION_ID, key.clone()).unwrap(),
+        SessionState::Connected,
+    )
+    .unwrap();
+    responder
+        .note_local_old_channel(b.clone(), old_b.clone())
+        .unwrap();
+
+    let mut request = initiator
+        .begin(plan_for(a.clone(), old_a.clone()), key, NOW_MS)
+        .unwrap();
+    request.expires_at_ms = NOW_MS + 10;
+
+    let outcome = responder
+        .handle_request(&request, NOW_MS + 10, Some(&[snapshot()]))
+        .expect("responder handles boundary request");
+    let SessionResumeOutcome::Rejected(rejection) = outcome else {
+        panic!("a request at its exact expiry must be rejected");
+    };
+    assert_eq!(rejection.reason, ResumeRejectionReason::ExpiredResumeKey);
+}
+
+#[test]
 fn abandon_in_resumed_closes_both_channels() {
     let mut f = accepted_handshake(SessionState::Connected);
     assert_eq!(f.initiator.phase(), MigrationPhase::Resumed);

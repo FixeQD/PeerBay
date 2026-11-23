@@ -15,6 +15,26 @@ fn common_versions() -> Vec<u16> {
     vec![1]
 }
 
+#[test]
+fn presented_session_token_must_have_the_exact_32_byte_length() {
+    use peerbay_lib::pairing::exchange::hash_presented_token;
+
+    let short_token = "ab".repeat(31);
+    let long_token = "ab".repeat(33);
+    assert!(
+        hash_presented_token(&short_token).is_err(),
+        "31-byte tokens must be rejected"
+    );
+    assert!(
+        hash_presented_token(&long_token).is_err(),
+        "33-byte tokens must be rejected"
+    );
+    assert!(
+        hash_presented_token(&"ab".repeat(32)).is_ok(),
+        "a 32-byte token must be accepted"
+    );
+}
+
 fn confirmed_pair() -> (PairingSession, PairingSession) {
     let mut initiator = PairingExchange::as_initiator(
         "pair-trust-1".to_owned(),

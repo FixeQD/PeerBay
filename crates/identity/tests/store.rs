@@ -15,6 +15,13 @@ fn identity_key_store_starts_empty_and_reports_a_safe_error() {
 }
 
 #[test]
+fn generated_key_store_contains_a_usable_keypair() {
+    let store = IdentityKeyStore::generated();
+    assert!(!store.is_empty());
+    assert!(store.load().is_ok());
+}
+
+#[test]
 fn identity_key_store_saves_reads_takes_and_clears_without_serializing_secrets() {
     let mut store = IdentityKeyStore::new();
     let keypair = IdentityKeyPair::from_private_bytes(PRIVATE_KEY_BYTES);

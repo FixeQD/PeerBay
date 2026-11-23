@@ -15,7 +15,14 @@ fn generated_identity_keypair_has_a_valid_ed25519_public_key() {
         .validate()
         .expect("generated keypair should validate");
     assert_eq!(keypair.public_key_bytes().len(), 32);
-    assert!(!format!("{keypair:?}").contains("[7, 7, 7"));
+
+    let private_key = keypair.with_private_key(|bytes| *bytes);
+    let debug = format!("{keypair:?}");
+    assert!(debug.contains("<redacted>"));
+    assert!(
+        !debug.contains(&format!("{private_key:?}")),
+        "Debug output must never contain the private key material"
+    );
 }
 
 #[test]
