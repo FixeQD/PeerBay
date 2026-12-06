@@ -38,7 +38,7 @@
         ];
         craneLib = (crane.mkLib pkgs).overrideToolchain rustToolchain;
 
-        peerbayManifest = fromTOML (builtins.readFile ./src-tauri/Cargo.toml);
+        peerbayManifest = fromTOML (builtins.readFile ./src/Cargo.toml);
         pname = peerbayManifest.package.name;
         version = peerbayManifest.package.version;
         src = ./.;
