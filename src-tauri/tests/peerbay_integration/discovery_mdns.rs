@@ -1,4 +1,6 @@
-use peerbay_lib::discovery::{MdnsAdvertisement, MdnsConfig, MdnsService};
+use peerbay_lib::discovery::{
+    DiscoveryConsent, DiscoveryError, MdnsAdvertisement, MdnsConfig, MdnsService,
+};
 use std::thread;
 use std::time::Duration;
 
@@ -19,10 +21,32 @@ fn mdns_roundtrips_advertisement() {
     let sender = MdnsService::new(config.clone()).unwrap();
     let advertisement =
         MdnsAdvertisement::new("peer-mdns-a".to_owned(), "linux".to_owned(), 18080).unwrap();
-    sender.announce(&advertisement).unwrap();
+    sender
+        .announce(&advertisement, DiscoveryConsent::granted())
+        .unwrap();
 
     let (received, _) = handle.join().unwrap();
     assert_eq!(received, advertisement);
+}
+
+#[test]
+fn mdns_announce_requires_explicit_user_consent() {
+    let config = MdnsConfig {
+        port: 19905,
+        bind_address: "127.0.0.1".to_owned(),
+        target_address: "127.0.0.1".to_owned(),
+        ..MdnsConfig::default()
+    };
+    let service = MdnsService::new(config).unwrap();
+    let advertisement =
+        MdnsAdvertisement::new("peer-mdns-consent".to_owned(), "linux".to_owned(), 18080).unwrap();
+
+    assert_eq!(
+        service
+            .announce(&advertisement, DiscoveryConsent::default())
+            .unwrap_err(),
+        DiscoveryError::ConsentRequired
+    );
 }
 
 #[test]

@@ -222,8 +222,11 @@ fn atomic_tmp_file_not_present_after_successful_save() {
             name: "atomic".to_string(),
         })
         .unwrap();
-    assert!(!path.with_extension("tmp").exists());
-    assert!(path.exists());
+    let leftovers: Vec<_> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(leftovers, vec![path.file_name().unwrap()]);
 }
 
 #[test]
@@ -338,10 +341,17 @@ fn migration_recovery_copies_current_state() {
 }
 
 #[test]
-fn exploit_symlink_tmp_points_to_etc_passwd() {
+fn exploit_symlink_at_the_predictable_tmp_path_does_not_hijack_save() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("symlink_tmp.json");
-    fs::File::create(path.with_extension("tmp")).unwrap();
+    let victim = dir.path().join("victim.txt");
+    let planted = path.with_extension("tmp");
+    fs::write(&victim, b"do-not-touch").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&victim, &planted).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_file(&victim, &planted).unwrap();
+
     let store = VersionedJsonStore::<Fixture>::new(&path);
     store
         .save(&Fixture {
@@ -349,8 +359,16 @@ fn exploit_symlink_tmp_points_to_etc_passwd() {
             name: "symlink".to_string(),
         })
         .expect("atomic write succeeds");
-    assert!(!path.with_extension("tmp").exists());
-    assert!(path.exists());
+
+    assert_eq!(fs::read(&victim).unwrap(), b"do-not-touch");
+    #[cfg(unix)]
+    assert!(
+        fs::symlink_metadata(&planted)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(store.load().unwrap().name, "symlink");
 }
 
 #[test]

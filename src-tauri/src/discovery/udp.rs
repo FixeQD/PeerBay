@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::net::{SocketAddr, UdpSocket};
 use std::time::Duration;
 
-use super::{DiscoveryConfig, DiscoveryError};
+use super::{DiscoveryConfig, DiscoveryConsent, DiscoveryError};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct DiscoveryBeacon {
@@ -12,6 +12,11 @@ pub struct DiscoveryBeacon {
 }
 
 impl DiscoveryBeacon {
+    /// Build a beacon with a rotating identifier so the stable device UUID is not exposed to every listener on the local network.
+    pub fn ephemeral(platform: impl Into<String>, port: u16) -> Result<Self, DiscoveryError> {
+        Self::new(uuid::Uuid::new_v4().to_string(), platform.into(), port)
+    }
+
     pub fn new(device_id: String, platform: String, port: u16) -> Result<Self, DiscoveryError> {
         let beacon = Self {
             device_id,
@@ -73,7 +78,14 @@ impl DiscoveryService {
         Ok(Self { config })
     }
 
-    pub fn announce(&self, beacon: &DiscoveryBeacon) -> Result<(), DiscoveryError> {
+    pub fn announce(
+        &self,
+        beacon: &DiscoveryBeacon,
+        consent: DiscoveryConsent,
+    ) -> Result<(), DiscoveryError> {
+        if !consent.is_granted() {
+            return Err(DiscoveryError::ConsentRequired);
+        }
         beacon.validate()?;
         let bytes = serde_json::to_vec(beacon).map_err(|_| DiscoveryError::InvalidJson)?;
         if bytes.len() > self.config.max_message_size {
@@ -85,6 +97,8 @@ impl DiscoveryService {
         let socket =
             UdpSocket::bind("0.0.0.0:0".to_string()).map_err(|_| DiscoveryError::BindFailed)?;
         socket.set_broadcast(true).map_err(|_| DiscoveryError::Io)?;
+        // Keep limited-broadcast announcements inside the local subnet.
+        socket.set_ttl(1).map_err(|_| DiscoveryError::Io)?;
         socket
             .send_to(&bytes, self.target())
             .map_err(|_| DiscoveryError::Io)?;

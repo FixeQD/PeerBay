@@ -8,6 +8,7 @@ pub enum DiscoveryError {
     InvalidJson,
     InvalidSize { length: usize, max: usize },
     InvalidBeacon,
+    ConsentRequired,
     ReceiveTimeout,
     TooManyPeers,
 }
@@ -26,6 +27,9 @@ impl Display for DiscoveryError {
                 )
             }
             Self::InvalidBeacon => write!(formatter, "invalid discovery beacon"),
+            Self::ConsentRequired => {
+                write!(formatter, "local discovery requires user consent")
+            }
             Self::ReceiveTimeout => write!(formatter, "discovery receive timed out"),
             Self::TooManyPeers => write!(formatter, "discovery peer table is full"),
         }

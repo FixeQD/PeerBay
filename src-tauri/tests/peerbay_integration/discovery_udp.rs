@@ -1,4 +1,6 @@
-use peerbay_lib::discovery::{DiscoveryBeacon, DiscoveryConfig, DiscoveryError, DiscoveryService};
+use peerbay_lib::discovery::{
+    DiscoveryBeacon, DiscoveryConfig, DiscoveryConsent, DiscoveryError, DiscoveryService,
+};
 use std::thread;
 use std::time::Duration;
 
@@ -28,10 +30,52 @@ fn discovery_udp_roundtrips_public_beacon() {
     let sender = DiscoveryService::new(sender_config).unwrap();
     let beacon = DiscoveryBeacon::new("peer-udp-a".to_owned(), "linux".to_owned(), 18080).unwrap();
     thread::sleep(Duration::from_millis(50));
-    sender.announce(&beacon).unwrap();
+    sender
+        .announce(&beacon, DiscoveryConsent::granted())
+        .unwrap();
 
     let (received, _source) = handle.join().unwrap();
     assert_eq!(received, beacon);
+}
+
+#[test]
+fn announce_requires_explicit_user_consent() {
+    let port = 19894;
+    let config = DiscoveryConfig {
+        port,
+        bind_address: "127.0.0.1".to_owned(),
+        target_address: "127.0.0.1".to_owned(),
+        ..DiscoveryConfig::default()
+    };
+    let sender = DiscoveryService::new(config.clone()).unwrap();
+    let receiver = DiscoveryService::new(config).unwrap();
+    let listener = thread::spawn(move || receiver.receive(Duration::from_millis(200)));
+
+    let beacon =
+        DiscoveryBeacon::new("peer-udp-consent".to_owned(), "linux".to_owned(), 18080).unwrap();
+    let error = sender
+        .announce(&beacon, DiscoveryConsent::default())
+        .expect_err("announcing without consent must fail");
+    assert_eq!(error, DiscoveryError::ConsentRequired);
+
+    assert!(
+        listener.join().unwrap().is_err(),
+        "no beacon may leave the host without explicit consent"
+    );
+}
+
+#[test]
+fn ephemeral_beacon_rotates_its_identifier_instead_of_exposing_the_device_uuid() {
+    let first = DiscoveryBeacon::ephemeral("linux", 18080).unwrap();
+    let second = DiscoveryBeacon::ephemeral("linux", 18080).unwrap();
+
+    assert_ne!(first.device_id, second.device_id);
+    assert_eq!(
+        uuid::Uuid::parse_str(&first.device_id)
+            .unwrap()
+            .get_version_num(),
+        4
+    );
 }
 
 #[test]

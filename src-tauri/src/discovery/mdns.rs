@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::net::{IpAddr, UdpSocket};
 use std::time::Duration;
 
-use super::DiscoveryError;
+use super::{DiscoveryConsent, DiscoveryError};
 
 #[derive(Clone, Debug)]
 pub struct MdnsConfig {
@@ -159,7 +159,14 @@ impl MdnsService {
         Ok(Self { config })
     }
 
-    pub fn announce(&self, advertisement: &MdnsAdvertisement) -> Result<(), DiscoveryError> {
+    pub fn announce(
+        &self,
+        advertisement: &MdnsAdvertisement,
+        consent: DiscoveryConsent,
+    ) -> Result<(), DiscoveryError> {
+        if !consent.is_granted() {
+            return Err(DiscoveryError::ConsentRequired);
+        }
         advertisement.validate()?;
         let payload = serde_json::to_vec(advertisement).map_err(|_| DiscoveryError::InvalidJson)?;
         if payload.len() > self.config.max_message_size {

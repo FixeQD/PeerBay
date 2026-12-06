@@ -1,6 +1,9 @@
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::Path;
+
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 
 use super::errors::StorageError;
 
@@ -73,7 +76,9 @@ where
     }
 
     pub fn save(&self, payload: &T) -> eros::Result<()> {
-        let tmp_path = self.path.with_extension("tmp");
+        let tmp_path = self
+            .path
+            .with_extension(format!("tmp-{:016x}", rand::random::<u64>()));
         let envelope = serde_json::json!({
             "schema_version": CURRENT_SCHEMA_VERSION,
             "payload": payload,
@@ -85,9 +90,14 @@ where
             .context("serialize versioned JSON store")
         })?;
 
-        {
-            let mut tmp_file = fs::File::create(&tmp_path).map_err(|_| {
-                eros::error!(StorageError::AtomicWriteFailed).context("create temporary store file")
+        let staged = (|| -> eros::Result<()> {
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            options.mode(0o600);
+            let mut tmp_file = options.open(&tmp_path).map_err(|_| {
+                eros::error!(StorageError::AtomicWriteFailed)
+                    .context("create temporary store file exclusively")
             })?;
             tmp_file.write_all(serialized.as_bytes()).map_err(|_| {
                 eros::error!(StorageError::AtomicWriteFailed).context("write temporary store file")
@@ -95,11 +105,23 @@ where
             tmp_file.flush().map_err(|_| {
                 eros::error!(StorageError::AtomicWriteFailed).context("flush temporary store file")
             })?;
+            tmp_file.sync_all().map_err(|_| {
+                eros::error!(StorageError::AtomicWriteFailed).context("sync temporary store file")
+            })?;
+            Ok(())
+        })();
+
+        if let Err(error) = staged {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(error);
         }
 
-        fs::rename(&tmp_path, &self.path).map_err(|_| {
-            eros::error!(StorageError::AtomicWriteFailed).context("commit atomic store rename")
-        })?;
+        if fs::rename(&tmp_path, &self.path).is_err() {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(
+                eros::error!(StorageError::AtomicWriteFailed).context("commit atomic store rename")
+            );
+        }
         Ok(())
     }
 
