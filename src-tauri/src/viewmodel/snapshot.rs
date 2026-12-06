@@ -13,7 +13,7 @@ pub const VIEWMODEL_SCHEMA_VERSION: u16 = 1;
 pub const MAX_DEVICES: usize = 1024;
 pub const MAX_SESSIONS: usize = 64;
 pub const MAX_SNAPSHOT_BYTES: usize = 1_048_576;
-const MIN_EMIT_MS: u64 = 1_577_836_800_000;
+pub const MIN_EMIT_MS: u64 = 1_577_836_800_000;
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AppViewModel {

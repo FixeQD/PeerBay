@@ -2,6 +2,7 @@
 
 pub mod command;
 pub mod error;
+pub mod event;
 pub mod snapshot;
 
 pub use command::{
@@ -10,11 +11,15 @@ pub use command::{
     PhoneScreenMode, PolicyCommand, ScreenCommand, SessionCommand, UiCommand,
 };
 pub use error::{ErrorDetail, ErrorFeatureScope, ErrorView, ViewModelErrorCode};
+pub use event::{
+    EVENT_SCHEMA_VERSION, EventBody, EventEnvelope, EventError, EventScope, LifecycleEvent,
+    OperationProgress, OperationState, ViewPatch,
+};
 pub use snapshot::{
     AppStatusView, AppViewModel, DeviceAction, DeviceActionView, DeviceView,
     DiagnosticsSummaryView, FeatureRowState, FeatureRowView, LocalIdentityView, MAX_DEVICES,
-    MAX_SESSIONS, MAX_SNAPSHOT_BYTES, SessionSummary, SessionView, SnapshotInputs, TrustStatus,
-    VIEWMODEL_SCHEMA_VERSION, ViewModelError,
+    MAX_SESSIONS, MAX_SNAPSHOT_BYTES, MIN_EMIT_MS, SessionSummary, SessionView, SnapshotInputs,
+    TrustStatus, VIEWMODEL_SCHEMA_VERSION, ViewModelError,
 };
 
 use crate::redaction::RedactionPolicy;

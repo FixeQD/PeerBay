@@ -7,12 +7,14 @@ use peerbay_lib::discovery::DiscoveredPeer;
 use peerbay_lib::session::SessionState;
 use peerbay_lib::storage::PeerRecord;
 use peerbay_lib::viewmodel::{
-    AppCommand, AppViewModel, AudioCommand, ClipboardCommand, CommandError, DeviceAction,
-    DeviceView, DevicesCommand, DiagnosticsCommand, ErrorDetail, ErrorFeatureScope, ErrorView,
-    FeatureRowState, FeatureRowView, FilesCommand, FolderShareCommand, IdentityCommand,
-    InputCommand, MAX_DEVICES, MAX_SESSIONS, MAX_SNAPSHOT_BYTES, PairCommand, PhoneCommand,
-    PhoneScreenMode, PolicyCommand, ScreenCommand, SessionCommand, SessionSummary, SnapshotInputs,
-    TrustStatus, UiCommand, VIEWMODEL_SCHEMA_VERSION, ViewModelError, ViewModelErrorCode,
+    AppCommand, AppStatusView, AppViewModel, AudioCommand, ClipboardCommand, CommandError,
+    DeviceAction, DeviceView, DevicesCommand, DiagnosticsCommand, DiagnosticsSummaryView,
+    EVENT_SCHEMA_VERSION, ErrorDetail, ErrorFeatureScope, ErrorView, EventBody, EventEnvelope,
+    EventScope, FeatureRowState, FeatureRowView, FilesCommand, FolderShareCommand, IdentityCommand,
+    InputCommand, LifecycleEvent, LocalIdentityView, MAX_DEVICES, MAX_SESSIONS, MAX_SNAPSHOT_BYTES,
+    OperationProgress, OperationState, PairCommand, PhoneCommand, PhoneScreenMode, PolicyCommand,
+    ScreenCommand, SessionCommand, SessionSummary, SessionView, SnapshotInputs, TrustStatus,
+    UiCommand, VIEWMODEL_SCHEMA_VERSION, ViewModelError, ViewModelErrorCode, ViewPatch,
 };
 use proto::{CapabilityDocument, ProtocolLimitError};
 
@@ -1304,4 +1306,390 @@ fn ready_flag_tracks_the_actual_lifecycle_state() {
         !snapshot.app.ready,
         "a non-ready lifecycle must not be reported as ready"
     );
+}
+
+fn ready_snapshot() -> AppViewModel {
+    let identity = local_identity();
+    let capabilities = local_capabilities();
+    AppViewModel::build(snapshot_inputs(&identity, &capabilities, &[], &[], &[])).unwrap()
+}
+
+fn app_event(body: EventBody) -> EventEnvelope {
+    EventEnvelope::new("evt-1", SNAPSHOT_NOW_MS, EventScope::App, body).unwrap()
+}
+
+#[test]
+fn app_snapshot_event_roundtrips_and_validates() {
+    let event = EventEnvelope::new(
+        "evt-snapshot-1",
+        SNAPSHOT_NOW_MS,
+        EventScope::App,
+        EventBody::Snapshot(ready_snapshot()),
+    )
+    .unwrap();
+
+    assert_eq!(event.event_name(), "app.snapshot");
+    event.validate().unwrap();
+
+    let serialized = serde_json::to_string(&event).unwrap();
+    let restored: EventEnvelope = serde_json::from_str(&serialized).unwrap();
+    assert_eq!(restored, event);
+    restored.validate().unwrap();
+
+    let value: serde_json::Value = serde_json::from_str(&serialized).unwrap();
+    assert_eq!(value["schema_version"], EVENT_SCHEMA_VERSION);
+    assert_eq!(value["event_id"], "evt-snapshot-1");
+    assert!(value["emitted_at_ms"].is_u64());
+    assert_eq!(value["scope"], "app");
+    assert!(value.get("body").is_some());
+}
+
+#[test]
+fn app_patch_events_roundtrip_and_validate() {
+    let patches = vec![
+        ViewPatch::App(AppStatusView {
+            lifecycle: "ready".to_owned(),
+            ready: true,
+        }),
+        ViewPatch::Diagnostics(DiagnosticsSummaryView {
+            active_workers: 1,
+            discovered_count: 0,
+            trusted_count: 1,
+            revoked_count: 0,
+        }),
+        ViewPatch::DeviceRemoved {
+            device_id: PEER_DEVICE_ID.to_owned(),
+        },
+        ViewPatch::SessionRemoved {
+            session_id: "session-1".to_owned(),
+        },
+        ViewPatch::DevicesReplaced(Vec::new()),
+        ViewPatch::SessionsReplaced(Vec::new()),
+    ];
+
+    for patch in patches {
+        let event = app_event(EventBody::Patch(patch));
+
+        assert_eq!(event.event_name(), "app.patch");
+        event.validate().unwrap();
+
+        let serialized = serde_json::to_string(&event).unwrap();
+        let restored: EventEnvelope = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(restored, event);
+    }
+}
+
+#[test]
+fn patch_rejects_oversized_collections() {
+    let too_many_sessions: Vec<SessionView> = (0..=MAX_SESSIONS)
+        .map(|index| SessionView {
+            session_id: format!("session-{index}"),
+            device_id: PEER_DEVICE_ID.to_owned(),
+            state: "connected".to_owned(),
+            transport_label: "tcp".to_owned(),
+            rtt_ms: None,
+            open_channels: 0,
+        })
+        .collect();
+
+    assert!(
+        ViewPatch::SessionsReplaced(too_many_sessions)
+            .validate()
+            .is_err()
+    );
+}
+
+#[test]
+fn operation_progress_event_validates_and_rejects_bad_totals() {
+    let valid = OperationProgress {
+        operation_id: "op-1".to_owned(),
+        state: OperationState::Progressing,
+        done: 3,
+        total: Some(10),
+        message_key: Some("progress.working".to_owned()),
+    };
+    valid.validate().unwrap();
+
+    let event = EventEnvelope::new(
+        "evt-progress-1",
+        SNAPSHOT_NOW_MS,
+        EventScope::Operation,
+        EventBody::Progress(valid.clone()),
+    )
+    .unwrap();
+    assert_eq!(event.event_name(), "operation.progress");
+    assert_eq!(event.scope, EventScope::Operation);
+
+    let serialized = serde_json::to_string(&event).unwrap();
+    let restored: EventEnvelope = serde_json::from_str(&serialized).unwrap();
+    assert_eq!(restored, event);
+
+    let zero_total = OperationProgress {
+        total: Some(0),
+        done: 0,
+        ..valid.clone()
+    };
+    assert!(zero_total.validate().is_err());
+
+    let done_exceeds_total = OperationProgress {
+        done: 11,
+        total: Some(10),
+        ..valid.clone()
+    };
+    assert!(done_exceeds_total.validate().is_err());
+
+    let unknown_state = serde_json::json!({
+        "operation_id": "op-1",
+        "state": "exploding",
+        "done": 0,
+        "total": null,
+        "message_key": null,
+    });
+    assert!(serde_json::from_value::<OperationProgress>(unknown_state).is_err());
+}
+
+#[test]
+fn app_lifecycle_event_roundtrips_and_uses_snake_case_states() {
+    assert!(LifecycleState::Created.can_transition(LifecycleState::LoadingIdentity));
+    assert!(!LifecycleState::Stopped.can_transition(LifecycleState::Ready));
+
+    let event = app_event(EventBody::Lifecycle(LifecycleEvent {
+        state: LifecycleState::Ready,
+    }));
+
+    assert_eq!(event.event_name(), "app.lifecycle");
+
+    let serialized = serde_json::to_string(&event).unwrap();
+    assert!(serialized.contains("\"ready\""));
+    assert!(!serialized.contains("Ready"));
+
+    let restored: EventEnvelope = serde_json::from_str(&serialized).unwrap();
+    assert_eq!(restored, event);
+    restored.validate().unwrap();
+}
+
+#[test]
+fn event_envelope_rejects_bad_schema_version_event_id_and_timestamp() {
+    let body = EventBody::Lifecycle(LifecycleEvent {
+        state: LifecycleState::Ready,
+    });
+
+    let mut event = app_event(body.clone());
+    event.schema_version = 999;
+    assert!(event.validate().is_err());
+
+    let mut event = app_event(body.clone());
+    event.event_id = "  padded  ".to_owned();
+    assert!(event.validate().is_err());
+
+    let mut event = app_event(body.clone());
+    event.event_id.clear();
+    assert!(event.validate().is_err());
+
+    let too_old = EventEnvelope::new("evt-1", 1, EventScope::App, body).unwrap_err();
+    assert!(too_old.to_string().contains("event timestamp"));
+}
+
+#[test]
+fn event_serialization_contains_no_secrets_or_domain_leakage() {
+    let event = app_event(EventBody::Snapshot(ready_snapshot()));
+
+    let serialized = serde_json::to_string(&event).unwrap();
+    for forbidden in [
+        "private_key",
+        "secret_key",
+        "pairing_token",
+        "password",
+        "clipboard_contents",
+        "clipboard_text",
+        "session_token",
+        "resume_key",
+    ] {
+        assert!(
+            !serialized.contains(forbidden),
+            "event must not serialize {forbidden}"
+        );
+    }
+}
+
+#[test]
+fn malformed_event_envelope_is_rejected() {
+    let serialized =
+        serde_json::to_string(&app_event(EventBody::Snapshot(ready_snapshot()))).unwrap();
+
+    let mut value: serde_json::Value = serde_json::from_str(&serialized).unwrap();
+    value.as_object_mut().unwrap().remove("event_id");
+    assert!(serde_json::from_value::<EventEnvelope>(value).is_err());
+
+    let mut value: serde_json::Value = serde_json::from_str(&serialized).unwrap();
+    value["schema_version"] = serde_json::json!("not-a-number");
+    assert!(serde_json::from_value::<EventEnvelope>(value).is_err());
+}
+
+fn device_view(device_id: &str) -> DeviceView {
+    DeviceView {
+        device_id: device_id.to_owned(),
+        display_name: "Peer".to_owned(),
+        platform: "android".to_owned(),
+        trust: TrustStatus::Trusted,
+        fingerprint_preview: None,
+        connection_state: "connected".to_owned(),
+        transport_label: None,
+        rtt_ms: None,
+        feature_rows: Vec::new(),
+        available_actions: Vec::new(),
+        blocked_reason: None,
+    }
+}
+
+fn session_view(session_id: &str) -> SessionView {
+    SessionView {
+        session_id: session_id.to_owned(),
+        device_id: PEER_DEVICE_ID.to_owned(),
+        state: "connected".to_owned(),
+        transport_label: "tcp".to_owned(),
+        rtt_ms: None,
+        open_channels: 0,
+    }
+}
+
+#[test]
+fn upsert_patch_events_roundtrip_and_validate_inner_ids() {
+    for patch in [
+        ViewPatch::DeviceUpserted(device_view(PEER_DEVICE_ID)),
+        ViewPatch::SessionUpserted(session_view("session-1")),
+    ] {
+        let event = app_event(EventBody::Patch(patch));
+        assert_eq!(event.event_name(), "app.patch");
+        event.validate().unwrap();
+        let serialized = serde_json::to_string(&event).unwrap();
+        let restored: EventEnvelope = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(restored, event);
+    }
+}
+
+#[test]
+fn patch_rejects_invalid_inner_ids() {
+    let mut bad_device = device_view(PEER_DEVICE_ID);
+    bad_device.device_id = "../escape".to_owned();
+
+    let cases = vec![
+        ViewPatch::DeviceUpserted(bad_device),
+        ViewPatch::DeviceRemoved {
+            device_id: "not a device id".to_owned(),
+        },
+        ViewPatch::SessionUpserted(session_view("  padded  ")),
+        ViewPatch::SessionRemoved {
+            session_id: " ".to_owned(),
+        },
+    ];
+
+    for patch in cases {
+        assert!(patch.validate().is_err(), "patch must reject invalid ids");
+        assert!(app_event_result(EventBody::Patch(patch)).is_err());
+    }
+}
+
+fn app_event_result(body: EventBody) -> eros::Result<EventEnvelope> {
+    EventEnvelope::new("evt-1", SNAPSHOT_NOW_MS, EventScope::App, body)
+}
+
+#[test]
+fn patch_rejects_oversized_device_collection() {
+    let mut devices = Vec::with_capacity(MAX_DEVICES + 1);
+    for index in 0..=MAX_DEVICES {
+        devices.push(device_view(&generated_device_id(index)));
+    }
+    assert!(ViewPatch::DevicesReplaced(devices).validate().is_err());
+}
+
+#[test]
+fn operation_progress_rejects_invalid_operation_id_and_message_key_and_accepts_done_eq_total() {
+    let base = OperationProgress {
+        operation_id: "op-1".to_owned(),
+        state: OperationState::Completed,
+        done: 10,
+        total: Some(10),
+        message_key: None,
+    };
+    base.validate().unwrap();
+
+    let bad_operation_id = OperationProgress {
+        operation_id: "  ".to_owned(),
+        ..base.clone()
+    };
+    assert!(bad_operation_id.validate().is_err());
+
+    let bad_message_key = OperationProgress {
+        message_key: Some("bad key\n".to_owned()),
+        ..base.clone()
+    };
+    assert!(bad_message_key.validate().is_err());
+
+    assert!(app_event_result(EventBody::Progress(bad_operation_id)).is_err());
+}
+
+#[test]
+fn event_envelope_validate_rechecks_body() {
+    let mut event = app_event(EventBody::Progress(OperationProgress {
+        operation_id: "op-1".to_owned(),
+        state: OperationState::Progressing,
+        done: 1,
+        total: Some(1),
+        message_key: None,
+    }));
+    event.validate().unwrap();
+
+    event.body = EventBody::Progress(OperationProgress {
+        operation_id: "op-1".to_owned(),
+        state: OperationState::Progressing,
+        done: 5,
+        total: Some(1),
+        message_key: None,
+    });
+    assert!(event.validate().is_err());
+}
+
+#[test]
+fn snapshot_event_rejects_inner_schema_mismatch_and_oversize() {
+    let mut event = app_event(EventBody::Snapshot(ready_snapshot()));
+    event.validate().unwrap();
+
+    let mut wrong_schema = ready_snapshot();
+    wrong_schema.schema_version = 999;
+    event.body = EventBody::Snapshot(wrong_schema);
+    assert!(event.validate().is_err());
+
+    let huge = AppViewModel {
+        schema_version: VIEWMODEL_SCHEMA_VERSION,
+        emitted_at_ms: SNAPSHOT_NOW_MS,
+        app: AppStatusView {
+            lifecycle: "ready".to_owned(),
+            ready: true,
+        },
+        identity: LocalIdentityView {
+            device_id: LOCAL_DEVICE_ID.to_owned(),
+            display_name: "Local".to_owned(),
+            platform: "linux".to_owned(),
+            platform_version: "1".to_owned(),
+            protocol_versions: vec![1],
+            transports: Vec::new(),
+            features: Vec::new(),
+            max_file_size: 1,
+            max_message_size: 1,
+        },
+        devices: vec![DeviceView {
+            display_name: "x".repeat(MAX_SNAPSHOT_BYTES + 1),
+            ..device_view(PEER_DEVICE_ID)
+        }],
+        sessions: Vec::new(),
+        diagnostics: DiagnosticsSummaryView {
+            active_workers: 0,
+            discovered_count: 0,
+            trusted_count: 0,
+            revoked_count: 0,
+        },
+    };
+    event.body = EventBody::Snapshot(huge);
+    assert!(event.validate().is_err());
 }

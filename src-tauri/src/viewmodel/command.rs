@@ -399,7 +399,7 @@ impl DiagnosticsCommand {
     }
 }
 
-fn validate_token(field: &'static str, value: &str) -> eros::Result<()> {
+pub(crate) fn validate_token(field: &'static str, value: &str) -> eros::Result<()> {
     ProtocolLimits::default().validate_string(field, value)?;
 
     if value != value.trim() {
