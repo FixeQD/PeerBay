@@ -210,12 +210,11 @@ impl TransportMigrationResponder {
                 .cursors
                 .iter()
                 .find(|cursor| cursor.channel == request.migration.channel);
-            if let Some(cursor) = cursor {
-                if cursor.last_received_seq > snapshot.last_sent_seq
-                    || cursor.last_sent_seq > snapshot.last_received_seq
-                {
-                    return Ok(self.reject(ResumeRejectionReason::SequenceConflict));
-                }
+            if let Some(cursor) = cursor
+                && (cursor.last_received_seq > snapshot.last_sent_seq
+                    || cursor.last_sent_seq > snapshot.last_received_seq)
+            {
+                return Ok(self.reject(ResumeRejectionReason::SequenceConflict));
             }
         }
 

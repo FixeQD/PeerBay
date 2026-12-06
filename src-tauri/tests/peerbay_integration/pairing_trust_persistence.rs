@@ -278,7 +278,7 @@ fn apply_accepted_rejects_wrong_pairing_id() {
 
 #[test]
 fn cancel_after_confirmed_leaves_no_trust_record() {
-    let (mut _initiator, mut responder) = confirmed_pair();
+    let (_initiator, responder) = confirmed_pair();
     let (store, _dir) = trust_store();
 
     responder.cancel();

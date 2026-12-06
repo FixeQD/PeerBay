@@ -173,9 +173,8 @@ fn migration_happy_path_switches_primary_and_closes_fallback_after_expiry() {
     initiator.tick(NOW_MS + 76).expect("fallback expiry");
     assert_eq!(initiator.phase(), MigrationPhase::Completed);
     assert_eq!(initiator.route_state(), MigrationRouteState::Migrated);
-    assert_eq!(
-        a.is_open(&old_a).expect("old channel metadata"),
-        false,
+    assert!(
+        !a.is_open(&old_a).expect("old channel metadata"),
         "fallback closed after its window"
     );
     assert_eq!(
@@ -191,9 +190,8 @@ fn migration_happy_path_switches_primary_and_closes_fallback_after_expiry() {
     assert!(closed);
     assert_eq!(responder.session_state(), SessionState::Connected);
     assert_eq!(responder.route_state(), MigrationRouteState::Migrated);
-    assert_eq!(
-        b.is_open(&old_b).expect("old channel metadata"),
-        false,
+    assert!(
+        !b.is_open(&old_b).expect("old channel metadata"),
         "responder fallback closed too"
     );
 
@@ -264,8 +262,8 @@ fn migration_initiator_rolls_back_when_peer_rejects_resume() {
     );
     assert_eq!(initiator.phase(), MigrationPhase::Failed(failure));
     // Rollback keeps the old channel and closed only the migrated one.
-    assert_eq!(a.is_open(&migrated).expect("new channel metadata"), false);
-    assert_eq!(a.is_open(&old_a).expect("old channel metadata"), true);
+    assert!(!a.is_open(&migrated).expect("new channel metadata"));
+    assert!(a.is_open(&old_a).expect("old channel metadata"));
     assert_eq!(initiator.session_state(), SessionState::Degraded);
     assert_eq!(initiator.route_state(), MigrationRouteState::RolledBack);
     assert_eq!(
@@ -304,8 +302,8 @@ fn migration_handshake_timeout_closes_new_channel_and_restores_baseline() {
         initiator.phase(),
         MigrationPhase::Failed(peerbay_lib::session::MigrationFailure::HandshakeTimeout),
     );
-    assert_eq!(a.is_open(&migrated).expect("new channel metadata"), false);
-    assert_eq!(a.is_open(&old_a).expect("old channel metadata"), true);
+    assert!(!a.is_open(&migrated).expect("new channel metadata"));
+    assert!(a.is_open(&old_a).expect("old channel metadata"));
     assert_eq!(initiator.session_state(), SessionState::Connected);
 }
 

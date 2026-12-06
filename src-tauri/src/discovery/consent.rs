@@ -2,7 +2,7 @@
 
 /// Proof that the user approved local discovery announcements
 /// Denial is the default: callers must opt in with [`DiscoveryConsent::granted`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DiscoveryConsent {
     granted: bool,
 }
@@ -14,11 +14,5 @@ impl DiscoveryConsent {
 
     pub const fn is_granted(self) -> bool {
         self.granted
-    }
-}
-
-impl Default for DiscoveryConsent {
-    fn default() -> Self {
-        Self { granted: false }
     }
 }

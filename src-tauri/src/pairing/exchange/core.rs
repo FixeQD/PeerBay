@@ -13,7 +13,6 @@ pub struct PairingExchange {
     pub(crate) local_commitment: String,
     pub(crate) peer_device_id: Option<String>,
     pub(crate) peer_fingerprint: Option<String>,
-    pub(crate) peer_versions: Vec<u16>,
     pub(crate) peer_commitment: Option<String>,
     pub(crate) peer_nonce: Option<Zeroizing<Vec<u8>>>,
     pub(crate) state: PairingExchangeState,

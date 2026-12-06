@@ -207,7 +207,7 @@ impl TlsTransport {
             if buffer_len >= total {
                 break;
             }
-            let needed = (total - buffer_len).min(4096).max(1);
+            let needed = (total - buffer_len).clamp(1, 4096);
             let mut chunk = vec![0_u8; needed];
             let read_result = {
                 let mut state = self.state.lock().map_err(|_| {

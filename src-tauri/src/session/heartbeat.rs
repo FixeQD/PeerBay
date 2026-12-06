@@ -123,10 +123,9 @@ impl Heartbeat {
         // Evict the oldest pending ping when the map is full and this is a new id
         if !self.pending_pings.contains_key(&ping_id)
             && self.pending_pings.len() >= MAX_PENDING_PINGS
+            && let Some(oldest) = self.pending_order.pop_front()
         {
-            if let Some(oldest) = self.pending_order.pop_front() {
-                self.pending_pings.remove(&oldest);
-            }
+            self.pending_pings.remove(&oldest);
         }
 
         self.pending_order.retain(|id| id != &ping_id);
@@ -146,10 +145,10 @@ impl Heartbeat {
 
         let pending = self.pending_pings.get(&pong.ping_id).cloned()?;
 
-        if let Some(seq) = pong.ping_seq {
-            if seq != pending.seq {
-                return None;
-            }
+        if let Some(seq) = pong.ping_seq
+            && seq != pending.seq
+        {
+            return None;
         }
 
         if self.timed_out {

@@ -1,6 +1,5 @@
 use serde_json::json;
 
-use peerbay_lib::messages::AppChannel;
 use peerbay_lib::messages::{
     PrivilegeAdbTransport, PrivilegeAuthority, PrivilegeBackendSnapshot, PrivilegeCancelRequest,
     PrivilegeCancellationReason, PrivilegeCapabilities, PrivilegeDecision, PrivilegeError,

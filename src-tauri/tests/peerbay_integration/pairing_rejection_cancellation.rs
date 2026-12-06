@@ -122,7 +122,7 @@ fn cancel_from_committed_clears_material() {
 
 #[test]
 fn cancel_from_revealed_clears_material() {
-    let (init, mut resp) = revealed_pair();
+    let (init, resp) = revealed_pair();
     let _ = init;
     let before = resp.state();
     assert_eq!(before, PairingExchangeState::Revealed);
