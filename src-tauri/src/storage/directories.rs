@@ -2,7 +2,6 @@ use std::fmt::{Debug, Formatter};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use tauri::{AppHandle, Manager, Runtime};
 use uuid::Uuid;
 
 use super::errors::StorageDirectoryError;
@@ -32,24 +31,6 @@ pub struct PlatformDataDirs {
 }
 
 impl PlatformDataDirs {
-    pub fn from_tauri<R: Runtime>(app: &AppHandle<R>) -> eros::Result<Self> {
-        let resolver = app.path();
-        let data_root = resolver.app_local_data_dir().map_err(|_| {
-            eros::error!(StorageDirectoryError::PlatformPathUnavailable { kind: "data" })
-        })?;
-        let config_root = resolver.app_config_dir().map_err(|_| {
-            eros::error!(StorageDirectoryError::PlatformPathUnavailable { kind: "config" })
-        })?;
-        let cache_root = resolver.app_cache_dir().map_err(|_| {
-            eros::error!(StorageDirectoryError::PlatformPathUnavailable { kind: "cache" })
-        })?;
-        let log_root = resolver.app_log_dir().map_err(|_| {
-            eros::error!(StorageDirectoryError::PlatformPathUnavailable { kind: "log" })
-        })?;
-
-        Self::from_platform_roots(data_root, config_root, cache_root, log_root)
-    }
-
     pub fn from_platform_roots(
         data_root: impl Into<PathBuf>,
         config_root: impl Into<PathBuf>,

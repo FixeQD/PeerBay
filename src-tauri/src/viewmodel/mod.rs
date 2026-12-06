@@ -1,4 +1,4 @@
-//! Projections of Rust application state for the WebView.
+//! Projections of Rust application state for UI renderers.
 
 pub mod command;
 pub mod error;

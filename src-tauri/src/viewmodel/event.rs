@@ -1,4 +1,4 @@
-//! Typed, versioned event envelopes published to the WebView.
+//! Typed, versioned event envelopes published to UI renderers.
 
 use std::fmt::{Display, Formatter};
 

@@ -7,7 +7,7 @@ use std::thread;
 use peerbay_lib::app::{AppRuntime, InvalidTransition, LifecycleState};
 
 #[test]
-fn runtime_starts_and_stops_without_webview() {
+fn runtime_starts_and_stops_without_ui() {
     let runtime = AppRuntime::new();
 
     assert_eq!(
@@ -28,7 +28,7 @@ fn runtime_starts_and_stops_without_webview() {
 }
 
 #[test]
-fn headless_runtime_accepts_backend_work_without_webview() {
+fn headless_runtime_accepts_backend_work_without_ui() {
     let runtime = AppRuntime::new();
     let worker_started = Arc::new(AtomicBool::new(false));
     let worker_started_in_worker = Arc::clone(&worker_started);

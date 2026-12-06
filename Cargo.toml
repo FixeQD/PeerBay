@@ -4,7 +4,6 @@ members = [
     "crates/identity",
     "crates/proto",
     "crates/transport",
-    "crates/native-webview-surface",
     "crates/framed-ipc",
     "crates/semantic-input",
 ]
