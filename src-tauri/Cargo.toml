@@ -61,8 +61,6 @@ aes-gcm = "0.11.1"
 argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 secret-service = { version = "5.2.0", features = ["crypto-rust"] }
 tokio = { version = "1.54.1", features = ["rt", "macros", "sync", "net", "io-util", "time"] }
-hmac = "0.13.0"
-tokio-tungstenite = "0.30.0"
 
 [dev-dependencies]
 ed25519-dalek = { version = "3", features = ["rand_core"] }
