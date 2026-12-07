@@ -1,4 +1,4 @@
-use peerbay::api::{AppHandle, CallerContext, WindowId};
+use peerbay::api::{AppCommandError, AppHandle, CallerContext, WindowId};
 use peerbay::app::{AppRuntime, LifecycleState};
 use peerbay::viewmodel::AppCommand;
 
@@ -27,11 +27,32 @@ fn app_commands_are_validated_authorized_and_dispatched() -> eros::Result<()> {
     let window_id = window_id()?;
     let handle = local_ui(runtime.clone(), window_id);
 
-    handle.send(AppCommand::GetSnapshot)?;
     handle.send(AppCommand::GetDiagnostics)?;
     handle.send(AppCommand::Shutdown)?;
 
     assert_eq!(runtime.lifecycle()?, LifecycleState::Stopped);
+    Ok(())
+}
+
+#[test]
+fn snapshot_requests_report_unavailable_without_a_validated_snapshot() -> eros::Result<()> {
+    let runtime = started_runtime()?;
+    let handle = local_ui(runtime, window_id()?);
+
+    let command_error = handle
+        .send(AppCommand::GetSnapshot)
+        .expect_err("no producer has published a snapshot");
+    assert!(matches!(
+        command_error.downcast_inner::<AppCommandError>(),
+        Ok(AppCommandError::SnapshotUnavailable)
+    ));
+
+    let snapshot_error = handle.snapshot().expect_err("snapshot must be unavailable");
+    assert!(matches!(
+        snapshot_error.downcast_inner::<AppCommandError>(),
+        Ok(AppCommandError::SnapshotUnavailable)
+    ));
+
     Ok(())
 }
 

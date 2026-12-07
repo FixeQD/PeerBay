@@ -1,8 +1,12 @@
 use std::sync::{Arc, RwLock};
 
 use eros::Context;
+use uuid::Uuid;
 
 use identity::{DeviceIdentity, IdentityKeyPair, IdentityKeyStore, TransportCertificate};
+
+use crate::api::EventHub;
+use crate::viewmodel::{EventBody, EventEnvelope, EventScope, LifecycleEvent, MIN_EMIT_MS};
 
 use super::{AppState, LifecycleState, WorkerContext, WorkerSupervisor};
 
@@ -14,6 +18,7 @@ pub struct AppRuntime {
     identity_keys: Arc<RwLock<IdentityKeyStore>>,
     transport_certificate: Arc<TransportCertificate>,
     tokio_runtime: Arc<tokio::runtime::Runtime>,
+    events: Arc<EventHub>,
 }
 
 #[allow(dead_code)]
@@ -41,7 +46,12 @@ impl AppRuntime {
                     .build()
                     .expect("tokio runtime build"),
             ),
+            events: Arc::new(EventHub::new()),
         })
+    }
+
+    pub(crate) fn event_hub(&self) -> EventHub {
+        self.events.as_ref().clone()
     }
 
     pub fn transport_certificate(&self) -> Arc<TransportCertificate> {
@@ -86,20 +96,15 @@ impl AppRuntime {
     }
 
     pub fn start(&self) -> eros::Result<()> {
-        self.state
-            .transition(LifecycleState::LoadingIdentity)
+        self.transition(LifecycleState::LoadingIdentity)
             .context("load application identity")?;
-        self.state
-            .transition(LifecycleState::LoadingStore)
+        self.transition(LifecycleState::LoadingStore)
             .context("load application store")?;
-        self.state
-            .transition(LifecycleState::StartingPlatform)
+        self.transition(LifecycleState::StartingPlatform)
             .context("start platform ports")?;
-        self.state
-            .transition(LifecycleState::StartingDiscovery)
+        self.transition(LifecycleState::StartingDiscovery)
             .context("start discovery")?;
-        self.state
-            .transition(LifecycleState::Ready)
+        self.transition(LifecycleState::Ready)
             .context("mark runtime ready")
     }
 
@@ -110,14 +115,14 @@ impl AppRuntime {
 
         match self.state.lifecycle()? {
             LifecycleState::Created => {
-                self.state.transition(LifecycleState::ShuttingDown)?;
+                self.transition(LifecycleState::ShuttingDown)?;
             }
             LifecycleState::LoadingIdentity
             | LifecycleState::LoadingStore
             | LifecycleState::StartingPlatform
             | LifecycleState::StartingDiscovery
             | LifecycleState::Ready => {
-                self.state.transition(LifecycleState::ShuttingDown)?;
+                self.transition(LifecycleState::ShuttingDown)?;
             }
             LifecycleState::ShuttingDown | LifecycleState::Stopped => {}
         }
@@ -126,8 +131,7 @@ impl AppRuntime {
         self.tokio_runtime.block_on(async move {
             let _ = workers.shutdown().await;
         });
-        self.state
-            .transition(LifecycleState::Stopped)
+        self.transition(LifecycleState::Stopped)
             .context("mark runtime stopped")
     }
 
@@ -136,7 +140,24 @@ impl AppRuntime {
     }
 
     pub fn transition(&self, next: LifecycleState) -> eros::Result<()> {
-        self.state.transition(next)
+        self.state.transition(next)?;
+        self.publish_lifecycle(next)
+    }
+
+    fn publish_lifecycle(&self, state: LifecycleState) -> eros::Result<()> {
+        // A broken wall clock must not stop the runtime from starting or stopping.
+        let emitted_at_ms = now_ms().max(MIN_EMIT_MS);
+        let event = EventEnvelope::new(
+            Uuid::new_v4().to_string(),
+            emitted_at_ms,
+            EventScope::App,
+            EventBody::Lifecycle(LifecycleEvent { state }),
+        )
+        .context("build lifecycle event")?;
+        self.events
+            .publish(event)
+            .context("publish lifecycle event")?;
+        Ok(())
     }
 
     pub fn spawn_worker<F>(&self, name: &str, worker: F) -> eros::Result<()>
@@ -163,4 +184,11 @@ impl Default for AppRuntime {
     fn default() -> Self {
         Self::new()
     }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
 }

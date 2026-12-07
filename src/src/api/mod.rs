@@ -1,13 +1,17 @@
 use std::collections::BTreeSet;
 use std::fmt::{Display, Formatter};
 use std::num::NonZeroU64;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, RwLock, mpsc::Receiver};
 
 use eros::Context;
 use uuid::Uuid;
 
 use crate::app::AppRuntime;
-use crate::viewmodel::AppCommand;
+use crate::viewmodel::{AppCommand, AppViewModel, EventEnvelope};
+
+mod events;
+
+pub(crate) use events::EventHub;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WindowId(NonZeroU64);
@@ -77,6 +81,7 @@ pub struct AppHandle {
     runtime: AppRuntime,
     caller: CallerContext,
     authorized_windows: Arc<RwLock<BTreeSet<WindowId>>>,
+    events: events::EventHub,
 }
 
 impl AppHandle {
@@ -85,10 +90,13 @@ impl AppHandle {
         let mut authorized_windows = BTreeSet::new();
         authorized_windows.insert(window_id);
 
+        let events = runtime.event_hub();
+
         Self {
             runtime,
             caller,
             authorized_windows: Arc::new(RwLock::new(authorized_windows)),
+            events,
         }
     }
 
@@ -98,6 +106,8 @@ impl AppHandle {
             .write()
             .map_err(|_| eros::error!(AppCommandError::StateUnavailable))?;
         authorized_windows.remove(&window_id);
+        drop(authorized_windows);
+        self.events.revoke_window(window_id)?;
         Ok(())
     }
 
@@ -108,23 +118,43 @@ impl AppHandle {
 
         match command {
             AppCommand::GetSnapshot => {
-                self.runtime.lifecycle().context("read snapshot state")?;
+                self.events.republish_snapshot()?;
             }
             AppCommand::GetDiagnostics => {
                 self.runtime
                     .active_worker_count()
                     .context("read diagnostics")?;
             }
-            AppCommand::Shutdown => self.runtime.shutdown().context("shut down app runtime")?,
+            AppCommand::Shutdown => {
+                self.runtime.shutdown().context("shut down app runtime")?;
+                self.events.close_all()?;
+            }
         }
 
         Ok(CommandResult::completed())
+    }
+
+    pub fn snapshot(&self) -> eros::Result<AppViewModel> {
+        authorize_caller(&self.caller, &self.authorized_windows)?;
+        self.events.snapshot()
+    }
+
+    pub fn subscribe(&self) -> eros::Result<Receiver<EventEnvelope>> {
+        authorize_caller(&self.caller, &self.authorized_windows)?;
+        self.events.subscribe(self.caller.window_id)
     }
 }
 
 fn authorize(
     caller: &CallerContext,
     _command: &AppCommand,
+    authorized_windows: &RwLock<BTreeSet<WindowId>>,
+) -> eros::Result<()> {
+    authorize_caller(caller, authorized_windows)
+}
+
+fn authorize_caller(
+    caller: &CallerContext,
     authorized_windows: &RwLock<BTreeSet<WindowId>>,
 ) -> eros::Result<()> {
     match caller.caller {
@@ -147,6 +177,7 @@ pub enum AppCommandError {
     InvalidWindowId,
     Unauthorized,
     StateUnavailable,
+    SnapshotUnavailable,
 }
 
 impl Display for AppCommandError {
@@ -155,6 +186,7 @@ impl Display for AppCommandError {
             Self::InvalidWindowId => write!(formatter, "window id must be non-zero"),
             Self::Unauthorized => write!(formatter, "command caller is not authorized"),
             Self::StateUnavailable => write!(formatter, "command dispatcher state is unavailable"),
+            Self::SnapshotUnavailable => write!(formatter, "no validated snapshot is available"),
         }
     }
 }
