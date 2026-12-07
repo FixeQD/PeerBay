@@ -104,6 +104,10 @@ impl AppRuntime {
     }
 
     pub fn shutdown(&self) -> eros::Result<()> {
+        if self.state.lifecycle()? == LifecycleState::Stopped {
+            return Ok(());
+        }
+
         match self.state.lifecycle()? {
             LifecycleState::Created => {
                 self.state.transition(LifecycleState::ShuttingDown)?;

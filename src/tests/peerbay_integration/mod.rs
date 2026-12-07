@@ -1,3 +1,4 @@
+mod api;
 mod app_runtime;
 mod discovery_mdns;
 mod discovery_registry;
