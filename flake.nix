@@ -43,11 +43,41 @@
         version = peerbayManifest.package.version;
         src = ./.;
 
+        gpuiLinuxLibraries = with pkgs; [
+          fontconfig
+          freetype
+          libdrm
+          libgbm
+          libglvnd
+          libxcb
+          libxkbcommon
+          vulkan-headers
+          vulkan-loader
+          wayland
+          wayland-protocols
+          libx11
+          libxcursor
+          libxext
+          libxi
+          libxrandr
+        ];
+
         commonArgs = {
           inherit pname version src;
+          nativeBuildInputs = [
+            pkgs.pkg-config
+            pkgs.wayland-scanner
+          ];
+          buildInputs = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux gpuiLinuxLibraries;
         };
         cargoArtifacts = craneLib.buildDepsOnly commonArgs;
-        peerbay = craneLib.buildPackage (commonArgs // { inherit cargoArtifacts; });
+        peerbay = craneLib.buildPackage (
+          commonArgs
+          // {
+            inherit cargoArtifacts;
+            cargoExtraArgs = "-p peerbay";
+          }
+        );
 
         androidNdkVersion = "29.0.14206865";
         androidenv = pkgs.callPackage "${pkgs.path}/pkgs/development/mobile/androidenv" {

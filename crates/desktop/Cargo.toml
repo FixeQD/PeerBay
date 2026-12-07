@@ -1,0 +1,8 @@
+[package]
+name = "peerbay-desktop"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+gpui = { version = "=0.2.2", default-features = true }

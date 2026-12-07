@@ -336,19 +336,28 @@ impl Transport for TlsTransport {
                     detail: e.to_string()
                 })
             })?;
-        let verifier = rustls::client::WebPkiServerVerifier::builder(Arc::new(roots))
-            .build()
-            .map_err(|e| {
-                eros::error!(TlsTransportError::Tls {
-                    detail: e.to_string()
-                })
-            })?;
+        let verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(
+            Arc::new(roots),
+            super::crypto_provider(),
+        )
+        .build()
+        .map_err(|e| {
+            eros::error!(TlsTransportError::Tls {
+                detail: e.to_string()
+            })
+        })?;
         let client_cert = CertificateDer::from(self.certificate.certificate_der().to_vec());
         let client_key =
             rustls::pki_types::PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(
                 self.certificate.private_key_der().to_vec(),
             ));
-        let client_config = ClientConfig::builder()
+        let client_config = ClientConfig::builder_with_provider(super::crypto_provider())
+            .with_safe_default_protocol_versions()
+            .map_err(|error| {
+                eros::error!(TlsTransportError::Tls {
+                    detail: error.to_string(),
+                })
+            })?
             .with_webpki_verifier(verifier)
             .with_client_auth_cert(vec![client_cert], client_key)
             .map_err(|error| {
@@ -481,19 +490,28 @@ impl Transport for TlsTransport {
                     detail: e.to_string()
                 })
             })?;
-        let verifier = rustls::client::WebPkiServerVerifier::builder(Arc::new(roots))
-            .build()
-            .map_err(|e| {
-                eros::error!(TlsTransportError::Tls {
-                    detail: e.to_string()
-                })
-            })?;
+        let verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(
+            Arc::new(roots),
+            super::crypto_provider(),
+        )
+        .build()
+        .map_err(|e| {
+            eros::error!(TlsTransportError::Tls {
+                detail: e.to_string()
+            })
+        })?;
         let client_cert = CertificateDer::from(self.certificate.certificate_der().to_vec());
         let client_key =
             rustls::pki_types::PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(
                 self.certificate.private_key_der().to_vec(),
             ));
-        let client_config = ClientConfig::builder()
+        let client_config = ClientConfig::builder_with_provider(super::crypto_provider())
+            .with_safe_default_protocol_versions()
+            .map_err(|error| {
+                eros::error!(TlsTransportError::Tls {
+                    detail: error.to_string(),
+                })
+            })?
             .with_webpki_verifier(verifier)
             .with_client_auth_cert(vec![client_cert], client_key)
             .map_err(|error| {

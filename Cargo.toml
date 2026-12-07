@@ -6,6 +6,7 @@ members = [
     "crates/transport",
     "crates/framed-ipc",
     "crates/semantic-input",
+    "crates/desktop",
 ]
 resolver = "2"
 

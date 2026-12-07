@@ -97,14 +97,23 @@ impl TlsTransport {
                         detail: error.to_string()
                     })
                 })?;
-            let verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(roots))
-                .build()
+            let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+                Arc::new(roots),
+                super::crypto_provider(),
+            )
+            .build()
+            .map_err(|error| {
+                eros::error!(TlsTransportError::Tls {
+                    detail: error.to_string()
+                })
+            })?;
+            ServerConfig::builder_with_provider(super::crypto_provider())
+                .with_safe_default_protocol_versions()
                 .map_err(|error| {
                     eros::error!(TlsTransportError::Tls {
                         detail: error.to_string()
                     })
-                })?;
-            ServerConfig::builder()
+                })?
                 .with_client_cert_verifier(verifier)
                 .with_single_cert(vec![cert_der], key)
                 .map_err(|error| {
@@ -113,7 +122,13 @@ impl TlsTransport {
                     })
                 })?
         } else {
-            ServerConfig::builder()
+            ServerConfig::builder_with_provider(super::crypto_provider())
+                .with_safe_default_protocol_versions()
+                .map_err(|error| {
+                    eros::error!(TlsTransportError::Tls {
+                        detail: error.to_string()
+                    })
+                })?
                 .with_no_client_auth()
                 .with_single_cert(vec![cert_der], key)
                 .map_err(|error| {
