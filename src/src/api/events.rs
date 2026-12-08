@@ -17,6 +17,7 @@ pub(crate) struct EventHub {
 struct EventHubState {
     subscribers: Vec<EventSubscriber>,
     latest_snapshot: Option<EventEnvelope>,
+    closed: bool,
 }
 
 struct EventSubscriber {
@@ -45,6 +46,10 @@ impl EventHub {
         let (sender, receiver) = sync_channel(EVENT_SUBSCRIBER_QUEUE_CAPACITY);
         let mut state = self.lock_write()?;
 
+        if state.closed {
+            return Err(eros::error!(super::AppCommandError::StateUnavailable));
+        }
+
         if state.subscribers.len() >= MAX_EVENT_SUBSCRIBERS {
             return Err(eros::error!(super::AppCommandError::StateUnavailable));
         }
@@ -72,6 +77,10 @@ impl EventHub {
         let event = validate_for_emission(event)?;
         let mut state = self.lock_write()?;
 
+        if state.closed {
+            return Err(eros::error!(super::AppCommandError::StateUnavailable));
+        }
+
         if matches!(event.body, EventBody::Snapshot(_)) {
             state.latest_snapshot = Some(event.clone());
         }
@@ -81,6 +90,9 @@ impl EventHub {
 
     pub(crate) fn republish_snapshot(&self) -> eros::Result<PublishReport> {
         let mut state = self.lock_write()?;
+        if state.closed {
+            return Err(eros::error!(super::AppCommandError::SnapshotUnavailable));
+        }
         let event = state
             .latest_snapshot
             .as_ref()
@@ -96,6 +108,9 @@ impl EventHub {
             .inner
             .read()
             .map_err(|_| eros::error!(super::AppCommandError::StateUnavailable))?;
+        if state.closed {
+            return Err(eros::error!(super::AppCommandError::SnapshotUnavailable));
+        }
         let event = state
             .latest_snapshot
             .as_ref()
@@ -120,6 +135,7 @@ impl EventHub {
 
     pub(crate) fn close_all(&self) -> eros::Result<()> {
         let mut state = self.lock_write()?;
+        state.closed = true;
         state.subscribers.clear();
         state.latest_snapshot = None;
         Ok(())

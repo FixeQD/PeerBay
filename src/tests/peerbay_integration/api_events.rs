@@ -30,11 +30,18 @@ fn drain_events(receiver: &Receiver<EventEnvelope>) -> eros::Result<Vec<EventEnv
 fn lifecycle_states(events: &[EventEnvelope]) -> Vec<LifecycleState> {
     events
         .iter()
-        .map(|event| match &event.body {
-            EventBody::Lifecycle(LifecycleEvent { state }) => *state,
-            _ => panic!("expected a lifecycle event"),
+        .filter_map(|event| match &event.body {
+            EventBody::Lifecycle(LifecycleEvent { state }) => Some(*state),
+            _ => None,
         })
         .collect()
+}
+
+fn snapshot_count(events: &[EventEnvelope]) -> usize {
+    events
+        .iter()
+        .filter(|event| matches!(&event.body, EventBody::Snapshot(_)))
+        .count()
 }
 
 #[test]
@@ -60,8 +67,10 @@ fn lifecycle_events_fan_out_to_every_window() -> eros::Result<()> {
     assert_eq!(lifecycle_states(&first_events), expected);
     assert_eq!(lifecycle_states(&second_events), expected);
     assert_eq!(first_events, second_events);
+    assert_eq!(snapshot_count(&first_events), 1);
+    assert_eq!(snapshot_count(&second_events), 1);
     assert!(first_events.iter().all(|event| {
-        event.event_name() == "app.lifecycle"
+        matches!(event.event_name(), "app.lifecycle" | "app.snapshot")
             && event.scope == EventScope::App
             && event.schema_version == peerbay::viewmodel::EVENT_SCHEMA_VERSION
     }));
@@ -83,6 +92,7 @@ fn cloned_handles_share_the_same_event_hub() -> eros::Result<()> {
     let second_events = drain_events(&second_events)?;
 
     assert_eq!(first_events, second_events);
+    assert_eq!(snapshot_count(&first_events), 1);
     assert_eq!(
         lifecycle_states(&first_events),
         vec![
@@ -123,8 +133,10 @@ fn local_jni_receives_the_same_lifecycle_events() -> eros::Result<()> {
 
     runtime.start()?;
 
+    let events = drain_events(&events)?;
+    assert_eq!(snapshot_count(&events), 1);
     assert_eq!(
-        lifecycle_states(&drain_events(&events)?),
+        lifecycle_states(&events),
         vec![
             LifecycleState::LoadingIdentity,
             LifecycleState::LoadingStore,
@@ -172,12 +184,15 @@ fn shutdown_delivers_the_stopped_event_and_closes_subscriptions() -> eros::Resul
     handle.send(AppCommand::Shutdown)?;
 
     assert_eq!(runtime.lifecycle()?, LifecycleState::Stopped);
+    let drained = drain_events(&events)?;
+    assert_eq!(snapshot_count(&drained), 1);
     assert_eq!(
-        lifecycle_states(&drain_events(&events)?),
+        lifecycle_states(&drained),
         vec![LifecycleState::ShuttingDown, LifecycleState::Stopped]
     );
     assert!(matches!(events.try_recv(), Err(TryRecvError::Disconnected)));
     assert!(handle.snapshot().is_err());
+    assert!(handle.subscribe().is_err());
 
     Ok(())
 }

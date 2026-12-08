@@ -1,5 +1,6 @@
 mod api;
 mod api_events;
+mod app_headless;
 mod app_runtime;
 mod desktop_boundary;
 mod discovery_mdns;

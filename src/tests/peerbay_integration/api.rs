@@ -35,13 +35,13 @@ fn app_commands_are_validated_authorized_and_dispatched() -> eros::Result<()> {
 }
 
 #[test]
-fn snapshot_requests_report_unavailable_without_a_validated_snapshot() -> eros::Result<()> {
-    let runtime = started_runtime()?;
+fn snapshot_requests_report_unavailable_before_runtime_start() -> eros::Result<()> {
+    let runtime = AppRuntime::try_new()?;
     let handle = local_ui(runtime, window_id()?);
 
     let command_error = handle
         .send(AppCommand::GetSnapshot)
-        .expect_err("no producer has published a snapshot");
+        .expect_err("no snapshot exists before the runtime is ready");
     assert!(matches!(
         command_error.downcast_inner::<AppCommandError>(),
         Ok(AppCommandError::SnapshotUnavailable)
@@ -52,6 +52,20 @@ fn snapshot_requests_report_unavailable_without_a_validated_snapshot() -> eros::
         snapshot_error.downcast_inner::<AppCommandError>(),
         Ok(AppCommandError::SnapshotUnavailable)
     ));
+
+    Ok(())
+}
+
+#[test]
+fn snapshot_requests_return_the_initial_snapshot_after_start() -> eros::Result<()> {
+    let runtime = started_runtime()?;
+    let handle = local_ui(runtime.clone(), window_id()?);
+
+    let snapshot = handle.snapshot()?;
+    assert!(snapshot.app.ready);
+    assert_eq!(snapshot.identity.device_id, runtime.identity().device_id());
+
+    handle.send(AppCommand::GetSnapshot)?;
 
     Ok(())
 }

@@ -1,12 +1,16 @@
 use std::sync::{Arc, RwLock};
 
 use eros::Context;
+use proto::{CapabilityDocument, PROTOCOL_VERSION, ProtocolLimits};
 use uuid::Uuid;
 
 use identity::{DeviceIdentity, IdentityKeyPair, IdentityKeyStore, TransportCertificate};
 
 use crate::api::EventHub;
-use crate::viewmodel::{EventBody, EventEnvelope, EventScope, LifecycleEvent, MIN_EMIT_MS};
+use crate::platform::{PlatformDescriptor, PlatformTarget};
+use crate::viewmodel::{
+    AppViewModel, EventBody, EventEnvelope, EventScope, LifecycleEvent, MIN_EMIT_MS, SnapshotInputs,
+};
 
 use super::{AppState, LifecycleState, WorkerContext, WorkerSupervisor};
 
@@ -132,7 +136,11 @@ impl AppRuntime {
             let _ = workers.shutdown().await;
         });
         self.transition(LifecycleState::Stopped)
-            .context("mark runtime stopped")
+            .context("mark runtime stopped")?;
+        self.events
+            .close_all()
+            .context("close application event hub")?;
+        Ok(())
     }
 
     pub fn lifecycle(&self) -> eros::Result<LifecycleState> {
@@ -141,7 +149,11 @@ impl AppRuntime {
 
     pub fn transition(&self, next: LifecycleState) -> eros::Result<()> {
         self.state.transition(next)?;
-        self.publish_lifecycle(next)
+        self.publish_lifecycle(next)?;
+        if next == LifecycleState::Ready {
+            self.publish_snapshot()?;
+        }
+        Ok(())
     }
 
     fn publish_lifecycle(&self, state: LifecycleState) -> eros::Result<()> {
@@ -157,6 +169,34 @@ impl AppRuntime {
         self.events
             .publish(event)
             .context("publish lifecycle event")?;
+        Ok(())
+    }
+
+    fn publish_snapshot(&self) -> eros::Result<()> {
+        let capabilities = bootstrap_capabilities()?;
+        let emitted_at_ms = now_ms().max(MIN_EMIT_MS);
+        let snapshot = AppViewModel::build(SnapshotInputs {
+            now_ms: emitted_at_ms,
+            lifecycle: self.lifecycle()?,
+            identity: self.identity.as_ref(),
+            capabilities: &capabilities,
+            discovered: &[],
+            trusted: &[],
+            sessions: &[],
+            // Workers can only be spawned once the runtime is ready, so none exist yet.
+            active_workers: 0,
+        })
+        .context("build initial app snapshot")?;
+        let event = EventEnvelope::new(
+            Uuid::new_v4().to_string(),
+            emitted_at_ms,
+            EventScope::App,
+            EventBody::Snapshot(snapshot),
+        )
+        .context("build initial app snapshot event")?;
+        self.events
+            .publish(event)
+            .context("publish initial app snapshot")?;
         Ok(())
     }
 
@@ -183,6 +223,36 @@ impl AppRuntime {
 impl Default for AppRuntime {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+fn bootstrap_capabilities() -> eros::Result<CapabilityDocument> {
+    let limits = ProtocolLimits::default();
+    // Platform adapters advertise transports, features and the real file limit;
+    // until they exist the bootstrap document uses the frame limit as a
+    // conservative upper bound.
+    CapabilityDocument::new(
+        platform_label(),
+        "unknown",
+        vec![PROTOCOL_VERSION],
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        limits.max_frame_size() as u64,
+        limits.max_json_size() as u64,
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+    )
+}
+
+fn platform_label() -> &'static str {
+    match PlatformDescriptor::current().target() {
+        PlatformTarget::Linux => "linux",
+        PlatformTarget::Windows => "windows",
+        PlatformTarget::Android => "android",
+        PlatformTarget::Unsupported => "unsupported",
     }
 }
 
